@@ -18,3 +18,6 @@ tests/fixtures/pdf/*.pdf
 
 # macOS noise
 .DS_Store
+
+# characterization artifacts, rebuilt by tests/characterize_typst.py
+tests/fixtures/typst/*.pdf

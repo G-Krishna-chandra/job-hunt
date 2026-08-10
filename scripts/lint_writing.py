@@ -378,6 +378,81 @@ def _tracked_text_files(root, cfg):
     return out
 
 
+def check_markup_shorthands(root, cfg):
+    """Typst converts --, ..., and ~ when they are typed as markup in a .typ file.
+    Measured, see tests/characterize_typst.py. Text arriving as a YAML value is not
+    parsed as markup and is not transformed, so this is scoped to .typ files only.
+    Comments are stripped first, because every double hyphen in the template today
+    sits inside one, and a repo wide ban would flag correct command examples."""
+    markup = cfg.get("markup", {})
+    shorthands = markup.get("shorthands", [])
+    if not shorthands:
+        return []
+    findings = []
+    for rel in markup.get("files", []):
+        path = os.path.join(root, rel)
+        if not os.path.exists(path):
+            continue
+        text = "\n".join(read_lines(path))
+        text = re.sub(r"/\*.*?\*/", lambda m: re.sub(r"[^\n]", " ", m.group(0)),
+                      text, flags=re.S)
+        lines = text.split("\n")
+        allowed, _ = parse_pragmas(lines, path)
+        found = []
+        for i, line in enumerate(lines, 1):
+            code = re.sub(r"//.*$", "", line)
+            for seq in shorthands:
+                start = 0
+                while (col := code.find(seq, start)) >= 0:
+                    found.append(Finding(
+                        "typst-markup-shorthand", path, i, col + 1,
+                        f'"{seq}" in .typ markup renders as a different character; '
+                        f"see tests/characterize_typst.py",
+                    ))
+                    start = col + len(seq)
+        findings += suppress(found, allowed)
+    return findings
+
+
+def check_citations(root, cfg):
+    """Every manifest citation must still resolve to the text it quotes. Nineteen
+    went stale in Phase 2 the moment collapsing the rules shifted line numbers, and
+    they were caught by hand once."""
+    findings = []
+    config_path = cfg.get("_path", os.path.join(root, CONFIG_NAME))
+    # Citations are relative to the config that declares them, not to the sweep
+    # root. Resolving them against the root made every fixture mini repo inherit
+    # the canonical config's citations and report all of them as dangling.
+    base = os.path.dirname(config_path)
+    config_lines = read_lines(config_path)
+    for rule in cfg.get("rules", []):
+        for src in rule.get("sources", []):
+            if not isinstance(src, dict) or "file" not in src:
+                continue
+            path = os.path.join(base, src["file"])
+            # Anchor on the file and line pair: a quote containing a double quote
+            # is escaped in the config and would not match literally.
+            anchor = (f'file = "{src["file"]}"', f'line = {src.get("line")}')
+            where = next((i for i, l in enumerate(config_lines, 1)
+                          if all(a in l for a in anchor)), 1)
+            if not os.path.exists(path):
+                findings.append(Finding(
+                    "stale-citation", config_path, where, 1,
+                    f"rule {rule['id']} cites {src['file']}, which does not exist",
+                ))
+                continue
+            lines = read_lines(path)
+            n = src.get("line", 0)
+            if not (1 <= n <= len(lines)) or src.get("quote", "") not in lines[n - 1]:
+                actual = lines[n - 1].strip()[:48] if 1 <= n <= len(lines) else "(past end of file)"
+                findings.append(Finding(
+                    "stale-citation", config_path, where, 1,
+                    f"rule {rule['id']} cites {src['file']}:{n} for "
+                    f'"{src.get("quote", "")}", but that line now reads "{actual}"',
+                ))
+    return findings
+
+
 def check_rule_file_wiring(root, cfg):
     wiring = cfg.get("wiring", {})
     key = wiring.get("generation_rule_key")
@@ -471,21 +546,22 @@ IMPLEMENTED = {
     "banned-codepoint", "unknown-non-ascii", "banned-word", "pragma-missing-reason",
     "char-cap", "placeholder-marker", "not-ready-entry", "font-floor",
     "internal-only-tracked", "orphan-rule-file", "pdf-banned-codepoint",
-    "pdf-unknown-non-ascii", "resume-one-page",
+    "pdf-unknown-non-ascii", "resume-one-page", "typst-markup-shorthand",
+    "stale-citation",
 }
 
 
 def verify_register(cfg):
     """A rule marked enforced with no code, or code with no register entry, is a
     silent hole. Both directions are checked against the canonical config. A
-    fixture config carries no register and overrides one section, so the
-    unregistered-code direction is checked only where a register exists."""
+    fixture config overrides a section and may carry a partial register, so the
+    unregistered-code direction is checked against the canonical config only."""
     enforced = set(enforced_rule_ids(cfg))
     missing = enforced - IMPLEMENTED
     if missing:
         raise LinterError(
             f"{CONFIG_NAME} marks these enforced with no implementation: {sorted(missing)}")
-    if cfg.get("rules"):
+    if cfg.get("_path") == os.path.join(ROOT, CONFIG_NAME):
         extra = IMPLEMENTED - enforced
         if extra:
             raise LinterError(
@@ -514,6 +590,8 @@ def lint(root, cfg, paths=None):
     findings += check_font_floor(root, cfg)
     findings += check_internal_only(root, cfg)
     findings += check_rule_file_wiring(root, cfg)
+    findings += check_markup_shorthands(root, cfg)
+    findings += check_citations(root, cfg)
     for pdf in _pipeline_pdfs(root, cfg):
         findings += check_pdf(pdf, cfg)
     return findings
@@ -522,6 +600,18 @@ def lint(root, cfg, paths=None):
 # --------------------------------------------------------------------------
 # manifest
 # --------------------------------------------------------------------------
+
+def _sources(rule):
+    out = []
+    for s in rule.get("sources", []):
+        if isinstance(s, dict) and "file" in s:
+            out.append(f"`{s['file']}:{s['line']}`")
+        elif isinstance(s, dict):
+            out.append(s.get("note", ""))
+        else:
+            out.append(f"`{s}`")
+    return ", ".join(out)
+
 
 def render_manifest(cfg):
     meta = cfg.get("meta", {})
@@ -546,7 +636,7 @@ def render_manifest(cfg):
     add("| Rule id | Rule | Stated in |")
     add("|---|---|---|")
     for r in enforced:
-        add(f"| `{r['id']}` | {r['title']} | {', '.join(f'`{s}`' for s in r.get('sources', []))} |")
+        add(f"| `{r['id']}` | {r['title']} | {_sources(r)} |")
     add("")
     for r in enforced:
         if r.get("note"):
@@ -560,8 +650,7 @@ def render_manifest(cfg):
     add("| Rule id | Rule | Stated in | Why it is not enforced |")
     add("|---|---|---|---|")
     for r in declared:
-        add(f"| `{r['id']}` | {r['title']} | "
-            f"{', '.join(f'`{s}`' for s in r.get('sources', []))} | "
+        add(f"| `{r['id']}` | {r['title']} | {_sources(r)} | "
             f"{' '.join(r.get('reason', '').split())} |")
     add("")
     add("## Banned codepoints")
@@ -593,6 +682,26 @@ def render_manifest(cfg):
         add(f"| sub floor font | `{s['file']}:{s['line']}` at {s['size_pt']}pt | "
             f"{s['dated']} | {' '.join(s['reason'].split())} |")
     add("")
+    r = cfg.get("renderer", {})
+    if r:
+        add("## Renderer")
+        add("")
+        add(f"Pinned to typst {r.get('typst_version')}, characterized "
+            f"{r.get('characterized')} by `{r.get('fixture')}`. A render against a "
+            f"different version refuses, because the transform table above is only "
+            f"true of the version it was measured on.")
+        add("")
+        add("Measured transforms, markup path only. Text arriving as a data value is "
+            "not parsed as markup and is not transformed.")
+        add("")
+        add("| Typed in .typ markup | Renders as |")
+        add("|---|---|")
+        for seq, cp, name in (("--", "2013", "EN DASH"), ("---", "2014", "EM DASH"),
+                              ("...", "2026", "HORIZONTAL ELLIPSIS"),
+                              ("~", "00A0", "NO-BREAK SPACE"),
+                              ("straight quote", "2018/2019/201C/201D", "curly quotes")):
+            add(f"| `{seq}` | U+{cp} {name} |")
+        add("")
     add("## Banned words")
     add("")
     # Assembled so this source carries no live pragma while the manifest gets one.

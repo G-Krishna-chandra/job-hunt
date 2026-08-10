@@ -58,6 +58,29 @@ appear in source, so it is allowed in rendered output only. U+00D7 is deliberate
 NOT pre-allowed: it appears in the input resume PDF, which the pipeline does not \
 produce, so its appearance in pipeline output would be a decision to make then."""
 
+[[codepoints.pdf_allow]]
+cp = "2018"
+dated = "2026-08-10"
+reason = """Renderer emitted. Typst smartquote converts a straight ASCII quote typed \
+as markup into a curly one. Correct typography in a PDF, and not the tell we are \
+chasing. Curly quotes stay banned in source, so the provenance split holds: the \
+source gate catches pasted ones, the PDF gate tolerates rendered ones."""
+
+[[codepoints.pdf_allow]]
+cp = "2019"
+dated = "2026-08-10"
+reason = "Renderer emitted by smartquote, as U+2018. Also the rendered form of a typed apostrophe."
+
+[[codepoints.pdf_allow]]
+cp = "201C"
+dated = "2026-08-10"
+reason = "Renderer emitted by smartquote, as U+2018."
+
+[[codepoints.pdf_allow]]
+cp = "201D"
+dated = "2026-08-10"
+reason = "Renderer emitted by smartquote, as U+2018."
+
 # ---------------------------------------------------------------------------
 # Words. Moved here from content/rite-internship.yaml, which now points at this file.
 # ---------------------------------------------------------------------------
@@ -96,6 +119,31 @@ dated = "2026-08-10"
 reason = "Project link accent in the entry meta column. Deliberate, same vintage."
 
 # ---------------------------------------------------------------------------
+# Renderer pin. The transform characterization in tests/characterize_typst.py is
+# only true of the version it was measured against. A renderer upgrade silently
+# changing a substitution is the reintroduction path this whole exercise closes,
+# so the render refuses to run against an unmeasured version.
+# ---------------------------------------------------------------------------
+[renderer]
+typst_version = "0.15.0"
+characterized = "2026-08-10"
+fixture = "tests/characterize_typst.py"
+
+# ---------------------------------------------------------------------------
+# Typst markup shorthands. Measured 2026-08-10 on typst 0.15.0:
+#   --  -> U+2013    ---  -> U+2014    ...  -> U+2026    ~  -> U+00A0
+# These fire ONLY for text typed as markup in a .typ file. Text arriving as a
+# YAML value through the template is not parsed as markup and is not transformed,
+# which is why this check is scoped to .typ files and not to content or docs.
+# Comments are stripped first: every -- in templates/resume.typ today sits inside
+# a // comment, and a repo wide ban would flag --user, --repo, and --manifest
+# across nine files of correct command examples.
+# ---------------------------------------------------------------------------
+[markup]
+files = ["templates/resume.typ"]
+shorthands = ["--", "...", "~"]
+
+# ---------------------------------------------------------------------------
 # Generated artifacts
 # ---------------------------------------------------------------------------
 [artifacts]
@@ -128,91 +176,151 @@ internal_only_key = "internal_only"
 id = "banned-codepoint"
 status = "enforced"
 title = "No banned punctuation codepoints in source"
-sources = ["collapsed 2026-08-10 from CLAUDE.md:13, outreach/playbook.md:44-45, content/rite-internship.yaml:20; those three now point here"]
+sources = [
+  { note = "collapsed 2026-08-10 from CLAUDE.md:13, outreach/playbook.md:44-45, content/rite-internship.yaml:20; those three now point here" },
+]
 note = "Three prose statements with three different scopes collapsed into this file. The narrowest of them banned only the em dash, which is why four en dashes survived an earlier cleanup."
 
 [[rules]]
 id = "unknown-non-ascii"
 status = "enforced"
 title = "Non-ASCII that is neither banned nor allowlisted fails"
-sources = ["derived from the CLAUDE.md:12 scope sentence"]
+sources = [
+  { note = "derived from the CLAUDE.md:12 scope sentence" },
+]
 
 [[rules]]
 id = "pdf-banned-codepoint"
 status = "enforced"
 title = "No banned codepoints in rendered PDF text"
-sources = ["the punctuation rule applied to rendered output"]
+sources = [
+  { note = "the punctuation rule applied to rendered output" },
+]
 note = "Separate claim from source cleanliness. Typesetting can substitute characters."
 
 [[rules]]
 id = "pdf-unknown-non-ascii"
 status = "enforced"
 title = "Non-ASCII in rendered PDF text must be on the PDF allowlist"
-sources = ["derived"]
+sources = [
+  { note = "derived" },
+]
 
 [[rules]]
 id = "char-cap"
 status = "enforced"
 title = "Blocks under a heading declaring a character cap must fit it"
-sources = ["collapsed 2026-08-10 from outreach/playbook.md:46-47; caps are now declared per heading"]
+sources = [
+  { note = "collapsed 2026-08-10 from outreach/playbook.md:46-47; caps are now declared per heading" },
+]
 note = "The RESPEC notes measure 297 and 298 characters today. One of them was over the cap before it was fixed; the exact prior length is not recoverable from the current file and no figure for it is recorded here."
 
 [[rules]]
 id = "banned-word"
 status = "enforced"
 title = "No banned adjectives, listed once under Banned words below"
-sources = ["collapsed 2026-08-10 from content/rite-internship.yaml:19"]
+sources = [
+  { note = "collapsed 2026-08-10 from content/rite-internship.yaml:19" },
+]
 note = "Suppressible per line with a writing-lint pragma carrying a reason. The pragma covers its own line only."
 
 [[rules]]
 id = "pragma-missing-reason"
 status = "enforced"
 title = "A writing-lint pragma must carry a reason"
-sources = ["derived from the pragma design"]
+sources = [
+  { note = "derived from the pragma design" },
+]
 
 [[rules]]
 id = "placeholder-marker"
 status = "enforced"
 title = "No CONFIRM or unresolved marker survives into a generated artifact"
-sources = ["CLAUDE.md:56"]
+sources = [
+  { file = "CLAUDE.md", line = 56, quote = "come first. Drop anything unused and anything st" },
+]
 note = "The trailing question mark form of this rule is checked in resume data YAML only, not in prose, where question marks are ordinary."
 
 [[rules]]
 id = "not-ready-entry"
 status = "enforced"
 title = "An entry flagged not ready must not render onto a resume"
-sources = ["content/portfolio.yaml:98", "content/portfolio.yaml:108"]
+sources = [
+  { file = "content/portfolio.yaml", line = 98, quote = "moment that lands. Until then this entry must NO" },
+  { file = "content/portfolio.yaml", line = 108, quote = "\"AWAITING WRITE-UP: 1-2 bullets on what you ship" },
+]
 
 [[rules]]
 id = "resume-one-page"
 status = "enforced"
 title = "A rendered resume is one page"
-sources = ["CLAUDE.md:116", ".claude/commands/apply.md:30"]
+sources = [
+  { file = "CLAUDE.md", line = 116, quote = "Keep it to one page. If it overflows, cut the we" },
+  { file = ".claude/commands/apply.md", line = 30, quote = "the PDF. Confirm it's one page." },
+]
 
 [[rules]]
 id = "font-floor"
 status = "enforced"
 title = "Body text is at least 10pt, sub floor accents named here only"
-sources = ["CLAUDE.md:117"]
+sources = [
+  { file = "CLAUDE.md", line = 117, quote = "below 10pt." },
+]
 
 [[rules]]
 id = "internal-only-tracked"
 status = "enforced"
 title = "No tracked file contains an internal_only key"
-sources = ["content/rite-internship.yaml:21-22, now enforced by data layout"]
+sources = [
+  { file = "content/rite-internship.yaml", line = 21, quote = "internal_only fields never leave the machine. Th" },
+]
 note = "Was classified unenforceable in Phase 1. Moving the data to gitignored sidecars turned it into a one line check. The rule was in the wrong shape, not beyond checking."
 
 [[rules]]
 id = "orphan-rule-file"
 status = "enforced"
 title = "A file declaring generation rules must be referenced from an entry point"
-sources = ["derived from content/rite-internship.yaml being unreferenced"]
+sources = [
+  { note = "derived from content/rite-internship.yaml being unreferenced" },
+]
+
+[[rules]]
+id = "typst-markup-shorthand"
+status = "enforced"
+title = "No transformable shorthand in .typ markup text"
+sources = [
+  { note = "measured, not stated: tests/characterize_typst.py" },
+]
+note = "Scoped to .typ files with comments stripped. A double hyphen in a YAML value is safe and is not flagged, because the content path does not transform it."
+
+[[rules]]
+id = "stale-citation"
+status = "enforced"
+title = "Every manifest citation still resolves to the text it quotes"
+sources = [
+  { note = "measured, not stated: 19 citations went stale in Phase 2 when collapsing the rules shifted line numbers" },
+]
+
+[[rules]]
+id = "outside-the-repo"
+status = "declared"
+title = "Any tool between a linted file and the recipient can reintroduce these characters"
+sources = [
+  { note = "the boundary of what this repo can gate" },
+]
+reason = """Pasting an email body into a composer that applies autocorrect, an ATS that \
+re-renders a resume, or a phone keyboard that substitutes an apostrophe, all sit outside \
+anything here can check. The gate covers files in this repo and the PDFs it renders. It \
+does not cover what happens after a file leaves. Naming that is the honest version of \
+this manifest; implying full coverage is not."""
 
 [[rules]]
 id = "not-x-its-y"
 status = "declared"
 title = "No \"it's not X, it's Y\" constructions"
-sources = ["CLAUDE.md:20"]
+sources = [
+  { file = "CLAUDE.md", line = 20, quote = "No \"it's not X, it's Y\" constructions." },
+]
 reason = """Needs to separate the rhetorical frame from ordinary negation. The probe \
 regex written during Phase 1 returned zero hits on a repo known to contain ordinary \
 negations, so it was both leaky and blind."""
@@ -221,7 +329,11 @@ negations, so it was both leaky and blind."""
 id = "no-invented-metrics"
 status = "declared"
 title = "Never invent metrics"
-sources = ["CLAUDE.md:22-24", "content/portfolio.yaml:16", "content/rite-internship.yaml:11"]
+sources = [
+  { file = "CLAUDE.md", line = 22, quote = "Never invent metrics. Use only numbers already i" },
+  { file = "content/portfolio.yaml", line = 16, quote = "All metrics here trace to the resume or a repo R" },
+  { file = "content/rite-internship.yaml", line = 11, quote = "Never state a metric that is not in the metrics" },
+]
 reason = """Cross checking numbers in a generated resume against source files collides \
 with dates, phone digits, version numbers, and rewordings such as 4,000+ against 4000."""
 
@@ -229,21 +341,28 @@ with dates, phone digits, version numbers, and rewordings such as 4,000+ against
 id = "bullet-shape"
 status = "declared"
 title = "Every resume bullet: strong verb, what you built, a concrete result, one line"
-sources = ["CLAUDE.md:25"]
+sources = [
+  { file = "CLAUDE.md", line = 25, quote = "Every resume bullet: strong verb + what you buil" },
+]
 reason = "\"One line\" has no character definition and \"concrete result\" is semantic."
 
 [[rules]]
 id = "email-length"
 status = "declared"
 title = "Outreach email is 4 to 6 sentences"
-sources = ["outreach/playbook.md:32"]
+sources = [
+  { file = "outreach/playbook.md", line = 32, quote = "Short. 4-6 sentences. One clear, low ask. Make r" },
+]
 reason = "Sentence splitting is unreliable on text containing URLs and abbreviations."
 
 [[rules]]
 id = "authorship-verbs"
 status = "declared"
 title = "Do not use verbs implying hand authorship for agent built work"
-sources = ["content/rite-internship.yaml:90", "content/rite-internship.yaml:330"]
+sources = [
+  { file = "content/rite-internship.yaml", line = 90, quote = "verbs_to_avoid: [hand wrote, coded, implemented" },
+  { file = "content/rite-internship.yaml", line = 330, quote = "verbs_to_avoid: [hand wrote, coded, personally b" },
+]
 reason = """Scoped per entry, not global. content/portfolio.yaml:127 says the user hand \
 wrote Metal kernels for MLcompiler, which is true. A global check would flag an accurate \
 statement, and the cheapest way to green the run would be to delete something true. \
@@ -254,28 +373,36 @@ bullet came from, which it does not."""
 id = "metric-conditions"
 status = "declared"
 title = "Never state a metric without its conditions"
-sources = ["content/rite-internship.yaml generation_rules"]
+sources = [
+  { note = "content/rite-internship.yaml generation_rules" },
+]
 reason = "Requires understanding whether a sentence carries the conditions, which is semantic."
 
 [[rules]]
 id = "do-not-claim"
 status = "declared"
 title = "Nothing from a do_not_claim block, including by implication"
-sources = ["content/rite-internship.yaml generation_rules"]
+sources = [
+  { note = "content/rite-internship.yaml generation_rules" },
+]
 reason = "Catching a claim made by implication is semantic. The blocks are enforced by being read, not by grep."
 
 [[rules]]
 id = "evaluated-not-used"
 status = "declared"
 title = "Say evaluated, not used, for keywords listed evaluated_only"
-sources = ["content/rite-internship.yaml generation_rules"]
+sources = [
+  { note = "content/rite-internship.yaml generation_rules" },
+]
 reason = "Requires knowing which sense a keyword carries in a sentence."
 
 [[rules]]
 id = "followup-window"
 status = "declared"
 title = "Set a follow-up date 5 to 7 days out"
-sources = ["CLAUDE.md:129"]
+sources = [
+  { file = "CLAUDE.md", line = 129, quote = "Append a row to jobs/tracker.csv with every fiel" },
+]
 reason = """Nothing in the repo records a send date, so the gap in jobs/tracker.csv is \
 measured from the date a row was added rather than from a send. Enforcing it would mean \
 inventing a field to satisfy a checker. Recording send dates is a product decision."""
@@ -284,19 +411,26 @@ inventing a field to satisfy a checker. Recording send dates is a product decisi
 id = "tone"
 status = "declared"
 title = "Concise, direct, declarative, active voice"
-sources = ["CLAUDE.md:21"]
+sources = [
+  { file = "CLAUDE.md", line = 21, quote = "Concise, direct, declarative. Cut hedges and fil" },
+]
 reason = "Not mechanically checkable."
 
 [[rules]]
 id = "no-auto-send"
 status = "declared"
 title = "Never auto-submit an application or auto-send an email"
-sources = ["CLAUDE.md:132", ".claude/commands/apply.md:35"]
+sources = [
+  { file = "CLAUDE.md", line = 132, quote = "Automate everything up to the moment of submissi" },
+  { file = ".claude/commands/apply.md", line = 35, quote = "Do NOT submit the application or send anything." },
+]
 reason = "A property of operator behaviour, not of file contents."
 
 [[rules]]
 id = "honest-commits"
 status = "declared"
 title = "Never fake or backdate commit history"
-sources = ["CLAUDE.md:96"]
+sources = [
+  { file = "CLAUDE.md", line = 96, quote = "backdate commit history; the honest fix for the" },
+]
 reason = "A property of how commits are made, not of file contents."

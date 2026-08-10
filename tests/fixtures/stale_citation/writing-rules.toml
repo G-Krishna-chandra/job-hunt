@@ -1,0 +1,10 @@
+[meta]
+updated = "2026-08-10"
+
+[[rules]]
+id = "banned-word"
+status = "enforced"
+title = "a rule whose citation has gone stale"
+sources = [
+  { file = "CLAUDE.md", line = 2, quote = "text that is no longer on that line" },
+]

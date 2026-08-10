@@ -137,6 +137,70 @@ def _decode(codes: bytes, cmap: dict, width: int) -> str:
     return "".join(text)
 
 
+def _scan(content: bytes):
+    """Yield (kind, value) tokens from a content stream.
+
+    Hand written rather than regex driven because a PDF literal string may contain
+    balanced parentheses unescaped, and a two byte glyph code whose bytes happen to
+    be 0x28 or 0x29 produces exactly that. A regex that stops at the first close
+    paren truncates the text and drops the rest of the line without saying so.
+    """
+    i, n = 0, len(content)
+    while i < n:
+        c = content[i : i + 1]
+        if c == b"(":
+            depth, j, buf = 1, i + 1, bytearray()
+            while j < n:
+                ch = content[j : j + 1]
+                if ch == b"\\":
+                    buf += content[j : j + 2]
+                    j += 2
+                    continue
+                if ch == b"(":
+                    depth += 1
+                elif ch == b")":
+                    depth -= 1
+                    if depth == 0:
+                        j += 1
+                        break
+                buf += ch
+                j += 1
+            yield ("str", _unescape(bytes(buf)))
+            i = j
+        elif c == b"<" and content[i + 1 : i + 2] != b"<":
+            j = content.find(b">", i)
+            if j < 0:
+                break
+            clean = re.sub(rb"\s", b"", content[i + 1 : j])
+            if len(clean) % 2:
+                clean += b"0"
+            try:
+                yield ("str", bytes.fromhex(clean.decode("ascii")))
+            except ValueError:
+                pass
+            i = j + 1
+        elif c == b"/":
+            m = re.match(rb"/([A-Za-z0-9#_.+-]*)", content[i:])
+            yield ("name", m.group(1).decode("latin-1"))
+            i += m.end()
+        elif c in b"+-.0123456789":
+            m = re.match(rb"[-+]?[\d.]+", content[i:])
+            if m:
+                try:
+                    yield ("num", float(m.group(0)))
+                except ValueError:
+                    pass
+                i += m.end()
+            else:
+                i += 1
+        elif c.isalpha() or c in b"'\"*":
+            m = re.match(rb"[A-Za-z'\"*\d]+", content[i:])
+            yield ("op", m.group(0).decode("latin-1"))
+            i += m.end()
+        else:
+            i += 1
+
+
 def _page_text(objs: dict, page_dict: bytes) -> str:
     fonts = _page_fonts(objs, page_dict)
     cm = re.search(rb"/Contents\s*(\d+)\s+0\s+R|/Contents\s*\[(.*?)\]", page_dict, re.S)
@@ -145,30 +209,56 @@ def _page_text(objs: dict, page_dict: bytes) -> str:
     nums = [cm.group(1)] if cm.group(1) else re.findall(rb"(\d+)\s+0\s+R", cm.group(2))
     content = b"".join(objs.get(int(n), (b"", b""))[1] or b"" for n in nums)
 
-    out, current = [], (({}, 1))
-    token = re.compile(
-        rb"/([A-Za-z0-9#_.+-]+)\s+[\d.]+\s+Tf"      # 1: font select
-        rb"|<([0-9A-Fa-f\s]*)>\s*(?:Tj|TJ|'|\")"     # 2: hex string shown
-        rb"|\(((?:\\.|[^\\)])*)\)\s*(?:Tj|TJ|'|\")"  # 3: literal string shown
-        rb"|<([0-9A-Fa-f\s]*)>"                      # 4: hex string inside TJ array
-        rb"|\(((?:\\.|[^\\)])*)\)"                   # 5: literal inside TJ array
-        rb"|(T\*|TD|Td)",                            # 6: line movement
-        re.S,
-    )
-    for m in token.finditer(content):
-        if m.group(1):
-            current = fonts.get(m.group(1).decode("latin-1"), ({}, 1))
-        elif m.group(2) is not None or m.group(4) is not None:
-            hexed = (m.group(2) if m.group(2) is not None else m.group(4))
-            clean = re.sub(rb"\s", b"", hexed)
-            if len(clean) % 2:
-                clean += b"0"
-            out.append(_decode(bytes.fromhex(clean.decode("ascii")), *current))
-        elif m.group(3) is not None or m.group(5) is not None:
-            raw = m.group(3) if m.group(3) is not None else m.group(5)
-            out.append(_decode(_unescape(raw), *current))
-        elif m.group(6):
+    # Typst does not use Td or T* for line breaks. It wraps each line in its own
+    # q/cm/BT/ET block and carries the vertical position in the `cm` operator,
+    # leaving Tm fixed. So a line ends where the effective y changes. Without
+    # tracking that, a whole page extracts as a single line and every line number
+    # a PDF finding reports is 1.
+    out, current = [], ({}, 1)
+    cm_y = tm_y = 0.0
+    last_y = None
+    operands = []
+
+    def emit(text):
+        nonlocal last_y
+        if not text:
+            return
+        y = cm_y + tm_y
+        if last_y is not None and abs(y - last_y) > 0.01:
             out.append("\n")
+        last_y = y
+        out.append(text)
+
+    for kind, value in _scan(content):
+        if kind in ("num", "name", "str"):
+            operands.append((kind, value))
+            continue
+        op = value
+        if op == "Tf":
+            names = [v for k, v in operands if k == "name"]
+            if names:
+                current = fonts.get(names[-1], ({}, 1))
+        elif op in ("Tj", "TJ", "'", '"'):
+            for k, v in operands:
+                if k == "str":
+                    emit(_decode(v, *current))
+        elif op == "Tm":
+            nums = [v for k, v in operands if k == "num"]
+            if len(nums) >= 6:
+                tm_y = nums[5]
+        elif op == "cm":
+            nums = [v for k, v in operands if k == "num"]
+            if len(nums) >= 6:
+                cm_y = nums[5]
+        elif op in ("Td", "TD"):
+            nums = [v for k, v in operands if k == "num"]
+            if len(nums) >= 2 and abs(nums[1]) > 0.01:
+                out.append("\n")
+                last_y = None
+        elif op == "T*":
+            out.append("\n")
+            last_y = None
+        operands = []
     return "".join(out)
 
 

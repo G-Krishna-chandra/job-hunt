@@ -42,6 +42,10 @@ CONTROLS = {
     "pdf-banned-codepoint": [(["--paths", f"{FIX}/pdf/dash.pdf"], None)],
     "pdf-unknown-non-ascii": [(["--paths", f"{FIX}/pdf/unknown.pdf"], None)],
     "resume-one-page":      [(["--paths", f"{FIX}/pdf/twopage.pdf"], 1)],
+    # line 3 is markup and fires; line 1 holds ---- and --root inside a comment
+    # and must not, which is what makes the comment stripping load bearing
+    "typst-markup-shorthand": [(["--root", f"{FIX}/markup_shorthand"], 3)],
+    "stale-citation":       [(["--root", f"{FIX}/stale_citation"], 9)],
 }
 
 # Fixtures that must produce no findings at all.
@@ -80,6 +84,25 @@ def build_pdf_fixtures():
         )
         if proc.returncode != 0:
             raise RuntimeError(f"could not build {name}.pdf: {proc.stderr.strip()}")
+
+
+def check_no_ligatures():
+    """The renderer emits no fi or fl ligature today, so words like profile and
+    workflow extract as plain ASCII. Nothing enforces that; a font change could
+    introduce U+FB01. This makes that surface as a named failure, not a mystery."""
+    import pdf_text
+    pdf = os.path.join(FIX, "typst", "characterize_content.pdf")
+    if not os.path.exists(pdf):
+        return "SKIP (run tests/characterize_typst.py first)"
+    text = pdf_text.extract_text(pdf)
+    ligs = sorted({f"U+{ord(c):04X}" for c in text if 0xFB00 <= ord(c) <= 0xFB06})
+    if ligs:
+        return (f"FAIL ({', '.join(ligs)} present; the renderer now ligates, so the "
+                f"PDF allowlist needs a decision)")
+    for word in ("profile", "workflow", "efficient", "final"):
+        if word not in text:
+            return f"FAIL ({word!r} did not survive extraction intact)"
+    return "PASS (profile, workflow, efficient, final all extract as ASCII)"
 
 
 def check_extractor_against_poppler():
@@ -158,6 +181,7 @@ def main():
             print(f"    {name:<44} PASSED  exit=0")
 
     print(f"\n  pdf extractor cross check: {check_extractor_against_poppler()}")
+    print(f"  ligature regression guard: {check_no_ligatures()}")
 
     never = sorted(set(enforced) - fired)
     if never:

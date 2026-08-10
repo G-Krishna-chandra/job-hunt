@@ -188,6 +188,39 @@ def main():
         "  - Never state a metric that is not in the metrics block.\n"
     ))
 
+    # --- typst-markup-shorthand: comment line must NOT fire, markup line must --
+    write("markup_shorthand/writing-rules.toml", (
+        "[meta]\n"
+        'updated = "2026-08-10"\n'
+        "\n"
+        "[markup]\n"
+        'files = ["templates/resume.typ"]\n'
+        'shorthands = ["--", "...", "~"]\n'
+    ))
+    write("markup_shorthand/templates/resume.typ", (
+        "// section rule ---- and a --root flag, both inside a comment\n"
+        '#set text(font: "New Computer Modern", size: 10pt)\n'
+        "#text[a -- b]\n"
+    ))
+
+    # --- stale-citation: config cites a line that no longer says that ----------
+    write("stale_citation/CLAUDE.md", (
+        "# Entry point\n"
+        "This line has been rewritten since the citation was recorded.\n"
+    ))
+    write("stale_citation/writing-rules.toml", (
+        "[meta]\n"
+        'updated = "2026-08-10"\n'
+        "\n"
+        "[[rules]]\n"
+        'id = "banned-word"\n'
+        'status = "enforced"\n'
+        'title = "a rule whose citation has gone stale"\n'
+        "sources = [\n"
+        '  { file = "CLAUDE.md", line = 2, quote = "text that is no longer on that line" },\n'
+        "]\n"
+    ))
+
     # --- PDF fixtures: source data, rendered by the negative control run ---
     base = (
         "name: Test Candidate\n"
