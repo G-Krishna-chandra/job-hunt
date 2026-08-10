@@ -18,7 +18,9 @@ Then execute all six steps from CLAUDE.md and report back concisely:
 1. Classify: primary/secondary tag, the hard keywords, the work-authorization
    signal (flag any citizenship/clearance requirement loudly), and the team.
 2. Select content from content/portfolio.yaml (experience framing, 2-3 top
-   projects, coursework subset, keyword-ordered skills).
+   projects, coursework subset, keyword-ordered skills). If you draw on the Rite
+   Software work, read the `generation_rules`, `ownership`, and `do_not_claim`
+   blocks in content/rite-internship.yaml first and obey them per entry.
 3. Gap check: if nothing fits the primary tag even after reframing, run the Build
    path from CLAUDE.md: name the gap, research 2-3 candidate projects, rank them on
    the signal rubric, and present the top idea with a one-paragraph design. Wait for

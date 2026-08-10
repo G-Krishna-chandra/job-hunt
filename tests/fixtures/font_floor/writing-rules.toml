@@ -1,0 +1,20 @@
+[meta]
+updated = "2026-08-10"
+
+[font]
+floor_pt = 10
+files = ["templates/resume.typ"]
+
+[[font.sub_floor_sites]]
+file = "templates/resume.typ"
+line = 4
+size_pt = 9
+dated = "2026-08-10"
+reason = "named accent one"
+
+[[font.sub_floor_sites]]
+file = "templates/resume.typ"
+line = 5
+size_pt = 9
+dated = "2026-08-10"
+reason = "named accent two"

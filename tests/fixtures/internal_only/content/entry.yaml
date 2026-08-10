@@ -1,0 +1,5 @@
+projects:
+  - id: example
+    name: Example
+    internal_only:
+      note: this must never sit in a tracked file

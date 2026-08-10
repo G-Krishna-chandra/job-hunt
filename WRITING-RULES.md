@@ -1,0 +1,95 @@
+# Writing rules manifest
+
+Generated from `writing-rules.toml` by `scripts/lint_writing.py --manifest`. Do not hand edit: hand maintaining this file would reintroduce the drift the config exists to remove.
+
+Config last updated 2026-08-10. 13 rules enforced, 12 declared and not enforced.
+
+## Enforced
+
+| Rule id | Rule | Stated in |
+|---|---|---|
+| `banned-codepoint` | No banned punctuation codepoints in source | `collapsed 2026-08-10 from CLAUDE.md:13, outreach/playbook.md:44-45, content/rite-internship.yaml:20; those three now point here` |
+| `unknown-non-ascii` | Non-ASCII that is neither banned nor allowlisted fails | `derived from the CLAUDE.md:12 scope sentence` |
+| `pdf-banned-codepoint` | No banned codepoints in rendered PDF text | `the punctuation rule applied to rendered output` |
+| `pdf-unknown-non-ascii` | Non-ASCII in rendered PDF text must be on the PDF allowlist | `derived` |
+| `char-cap` | Blocks under a heading declaring a character cap must fit it | `collapsed 2026-08-10 from outreach/playbook.md:46-47; caps are now declared per heading` |
+| `banned-word` | No banned adjectives, listed once under Banned words below | `collapsed 2026-08-10 from content/rite-internship.yaml:19` |
+| `pragma-missing-reason` | A writing-lint pragma must carry a reason | `derived from the pragma design` |
+| `placeholder-marker` | No CONFIRM or unresolved marker survives into a generated artifact | `CLAUDE.md:56` |
+| `not-ready-entry` | An entry flagged not ready must not render onto a resume | `content/portfolio.yaml:98`, `content/portfolio.yaml:108` |
+| `resume-one-page` | A rendered resume is one page | `CLAUDE.md:116`, `.claude/commands/apply.md:30` |
+| `font-floor` | Body text is at least 10pt, sub floor accents named here only | `CLAUDE.md:117` |
+| `internal-only-tracked` | No tracked file contains an internal_only key | `content/rite-internship.yaml:21-22, now enforced by data layout` |
+| `orphan-rule-file` | A file declaring generation rules must be referenced from an entry point | `derived from content/rite-internship.yaml being unreferenced` |
+
+- **`banned-codepoint`**: Three prose statements with three different scopes collapsed into this file. The narrowest of them banned only the em dash, which is why four en dashes survived an earlier cleanup.
+- **`pdf-banned-codepoint`**: Separate claim from source cleanliness. Typesetting can substitute characters.
+- **`char-cap`**: The RESPEC notes measure 297 and 298 characters today. One of them was over the cap before it was fixed; the exact prior length is not recoverable from the current file and no figure for it is recorded here.
+- **`banned-word`**: Suppressible per line with a writing-lint pragma carrying a reason. The pragma covers its own line only.
+- **`placeholder-marker`**: The trailing question mark form of this rule is checked in resume data YAML only, not in prose, where question marks are ordinary.
+- **`internal-only-tracked`**: Was classified unenforceable in Phase 1. Moving the data to gitignored sidecars turned it into a one line check. The rule was in the wrong shape, not beyond checking.
+
+## Declared, not enforced
+
+A rule stated and not checked should be visible as such rather than implied to be covered.
+
+| Rule id | Rule | Stated in | Why it is not enforced |
+|---|---|---|---|
+| `not-x-its-y` | No "it's not X, it's Y" constructions | `CLAUDE.md:20` | Needs to separate the rhetorical frame from ordinary negation. The probe regex written during Phase 1 returned zero hits on a repo known to contain ordinary negations, so it was both leaky and blind. |
+| `no-invented-metrics` | Never invent metrics | `CLAUDE.md:22-24`, `content/portfolio.yaml:16`, `content/rite-internship.yaml:11` | Cross checking numbers in a generated resume against source files collides with dates, phone digits, version numbers, and rewordings such as 4,000+ against 4000. |
+| `bullet-shape` | Every resume bullet: strong verb, what you built, a concrete result, one line | `CLAUDE.md:25` | "One line" has no character definition and "concrete result" is semantic. |
+| `email-length` | Outreach email is 4 to 6 sentences | `outreach/playbook.md:32` | Sentence splitting is unreliable on text containing URLs and abbreviations. |
+| `authorship-verbs` | Do not use verbs implying hand authorship for agent built work | `content/rite-internship.yaml:90`, `content/rite-internship.yaml:330` | Scoped per entry, not global. content/portfolio.yaml:127 says the user hand wrote Metal kernels for MLcompiler, which is true. A global check would flag an accurate statement, and the cheapest way to green the run would be to delete something true. Enforcing per entry requires the generated artifact to record which portfolio entry each bullet came from, which it does not. |
+| `metric-conditions` | Never state a metric without its conditions | `content/rite-internship.yaml generation_rules` | Requires understanding whether a sentence carries the conditions, which is semantic. |
+| `do-not-claim` | Nothing from a do_not_claim block, including by implication | `content/rite-internship.yaml generation_rules` | Catching a claim made by implication is semantic. The blocks are enforced by being read, not by grep. |
+| `evaluated-not-used` | Say evaluated, not used, for keywords listed evaluated_only | `content/rite-internship.yaml generation_rules` | Requires knowing which sense a keyword carries in a sentence. |
+| `followup-window` | Set a follow-up date 5 to 7 days out | `CLAUDE.md:129` | Nothing in the repo records a send date, so the gap in jobs/tracker.csv is measured from the date a row was added rather than from a send. Enforcing it would mean inventing a field to satisfy a checker. Recording send dates is a product decision. |
+| `tone` | Concise, direct, declarative, active voice | `CLAUDE.md:21` | Not mechanically checkable. |
+| `no-auto-send` | Never auto-submit an application or auto-send an email | `CLAUDE.md:132`, `.claude/commands/apply.md:35` | A property of operator behaviour, not of file contents. |
+| `honest-commits` | Never fake or backdate commit history | `CLAUDE.md:96` | A property of how commits are made, not of file contents. |
+
+## Banned codepoints
+
+| Codepoint | Name |
+|---|---|
+| U+2010 | HYPHEN |
+| U+2011 | NON-BREAKING HYPHEN |
+| U+2012 | FIGURE DASH |
+| U+2013 | EN DASH |
+| U+2014 | EM DASH |
+| U+2015 | HORIZONTAL BAR |
+| U+2212 | MINUS SIGN |
+| U+FE58 | SMALL EM DASH |
+| U+FE63 | SMALL HYPHEN-MINUS |
+| U+FF0D | FULLWIDTH HYPHEN-MINUS |
+| U+2018 | LEFT SINGLE QUOTATION MARK |
+| U+2019 | RIGHT SINGLE QUOTATION MARK |
+| U+201C | LEFT DOUBLE QUOTATION MARK |
+| U+201D | RIGHT DOUBLE QUOTATION MARK |
+| U+00A0 | NO-BREAK SPACE |
+| U+2026 | HORIZONTAL ELLIPSIS |
+| U+200B | ZERO WIDTH SPACE |
+
+## Allowlists
+
+Every entry carries a date and a reason. An allowlist is not grown to make a run pass.
+
+| Scope | Codepoint | Name | Dated | Reason |
+|---|---|---|---|---|
+| source | U+00B7 | MIDDLE DOT | 2026-08-10 | MIDDLE DOT, deliberate separator in the outreach signature line. |
+| rendered PDF | U+2022 | BULLET | 2026-08-10 | BULLET, emitted by Typst's list marker in templates/resume.typ. Cannot appear in source, so it is allowed in rendered output only. U+00D7 is deliberately NOT pre-allowed: it appears in the input resume PDF, which the pipeline does not produce, so its appearance in pipeline output would be a decision to make then. |
+
+## Named exemptions
+
+| Kind | Where | Dated | Reason |
+|---|---|---|---|
+| scan path | `tests/fixtures` | 2026-08-10 | Negative control corpus. Every file here holds a deliberate violation and is linted by tests/negative_control.py, which asserts each one fails. Excluded from the repo sweep only; it is covered, by a different runner. |
+| sub floor font | `templates/resume.typ:49` at 9pt | 2026-08-10 | Header contact line accent. Deliberate since the template was written, not a squeeze to fit. |
+| sub floor font | `templates/resume.typ:88` at 9pt | 2026-08-10 | Project link accent in the entry meta column. Deliberate, same vintage. |
+
+## Banned words
+
+robust, leverage, seamless, comprehensive <!-- writing-lint: allow=banned-word reason="the manifest lists them" -->
+
+Suppress a single line with a pragma carrying a reason. The pragma covers its own line only, and a pragma without a reason is itself a violation (`pragma-missing-reason`).
+

@@ -1,0 +1,649 @@
+#!/usr/bin/env python3
+"""
+Enforce the writing rules in writing-rules.toml.
+
+The rules used to live in prose in three files with three different scopes, next
+to templates that violated them. Examples beat instructions, so every generated
+file inherited the violation and nothing ever looked. This script is the looking.
+
+    python scripts/lint_writing.py                    # sweep the repo
+    python scripts/lint_writing.py --paths a.md b.pdf # lint given paths, ignored ones included
+    python scripts/lint_writing.py --manifest         # regenerate WRITING-RULES.md
+
+Two modes matter. A sweep honours the exclusions in the config and, for the
+tracked-file rule, asks git what is tracked. Explicit paths are linted as given,
+which is how the generation boundary covers files that are deliberately
+gitignored, such as outreach drafts.
+
+Suppress a single line with a pragma carrying a reason:
+
+    some line with a banned word   # writing-lint: allow=banned-word reason="declares the ban"
+
+The pragma covers its own line only. A pragma without a reason is a violation.
+
+Exit codes: 0 clean, 1 violation found, 2 the linter itself failed.
+"""
+import argparse
+import fnmatch
+import glob
+import os
+import re
+import subprocess
+import sys
+import unicodedata
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CONFIG_NAME = "writing-rules.toml"
+
+PRAGMA_RE = re.compile(r"writing-lint:\s*allow=([A-Za-z0-9_-]+)(.*)$")
+REASON_RE = re.compile(r'reason\s*=\s*"([^"]+)"')
+SIZE_RE = re.compile(r"size:\s*(\d+(?:\.\d+)?)pt")
+
+
+class LinterError(Exception):
+    """The linter could not do its job. Exit 2, never a silent pass."""
+
+
+class Finding:
+    __slots__ = ("rule", "path", "line", "col", "message")
+
+    def __init__(self, rule, path, line, col, message):
+        self.rule, self.path, self.line = rule, path, line
+        self.col, self.message = col, message
+
+    def __str__(self):
+        return f"{self.path}:{self.line}:{self.col}: {self.rule} {self.message}"
+
+
+# --------------------------------------------------------------------------
+# config
+# --------------------------------------------------------------------------
+
+def load_config(root):
+    try:
+        import tomllib
+    except ImportError as e:                                   # pragma: no cover
+        raise LinterError(f"needs Python 3.11+ for tomllib: {e}")
+    path = os.path.join(root, CONFIG_NAME)
+    if not os.path.exists(path):
+        path = os.path.join(ROOT, CONFIG_NAME)                 # fixture roots fall back
+    if not os.path.exists(path):
+        raise LinterError(f"no {CONFIG_NAME} found for root {root}")
+    with open(path, "rb") as f:
+        cfg = tomllib.load(f)
+    cfg["_path"] = path
+    return cfg
+
+
+def enforced_rule_ids(cfg):
+    return [r["id"] for r in cfg.get("rules", []) if r.get("status") == "enforced"]
+
+
+def _chars(cfg, key):
+    section = cfg.get("codepoints", {})
+    if key == "banned":
+        return {chr(int(cp, 16)) for cp in section.get("banned", [])}
+    return {chr(int(e["cp"], 16)) for e in section.get(key, [])}
+
+
+def _name(ch):
+    try:
+        return unicodedata.name(ch)
+    except ValueError:
+        return "<unnamed>"
+
+
+# --------------------------------------------------------------------------
+# file collection
+# --------------------------------------------------------------------------
+
+def _excluded(rel, cfg):
+    for entry in cfg.get("scan", {}).get("exclude_paths", []):
+        p = entry["path"]
+        if rel == p or rel.startswith(p.rstrip("/") + os.sep):
+            return True
+    return False
+
+
+def collect_files(root, cfg):
+    scan = cfg.get("scan", {})
+    exts = set(scan.get("extensions", []))
+    extra = set(scan.get("extra_files", []))
+    skip_dirs = set(scan.get("exclude_dirs", []))
+    out = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in skip_dirs]
+        for fn in filenames:
+            path = os.path.join(dirpath, fn)
+            rel = os.path.relpath(path, root)
+            if _excluded(rel, cfg):
+                continue
+            if os.path.splitext(fn)[1].lower() in exts or fn in extra:
+                out.append(path)
+    return sorted(out)
+
+
+def read_lines(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read().splitlines()
+    except UnicodeDecodeError as e:
+        raise LinterError(f"{path} is not valid UTF-8: {e}")
+
+
+# --------------------------------------------------------------------------
+# pragmas
+# --------------------------------------------------------------------------
+
+def parse_pragmas(lines, path):
+    """-> ({line number: {rule ids}}, findings for pragmas with no reason)"""
+    allowed, findings = {}, []
+    for i, line in enumerate(lines, 1):
+        m = PRAGMA_RE.search(line)
+        if not m:
+            continue
+        rule, tail = m.group(1), m.group(2)
+        if not REASON_RE.search(tail):
+            findings.append(Finding(
+                "pragma-missing-reason", path, i, m.start() + 1,
+                f'pragma allow={rule} carries no reason="..."; an exemption without '
+                f"a reason outlives the reason",
+            ))
+            continue
+        allowed.setdefault(i, set()).add(rule)
+    return allowed, findings
+
+
+def suppress(findings, allowed):
+    return [f for f in findings if f.rule not in allowed.get(f.line, ())]
+
+
+# --------------------------------------------------------------------------
+# text rules
+# --------------------------------------------------------------------------
+
+def check_text(path, cfg):
+    lines = read_lines(path)
+    allowed, findings = parse_pragmas(lines, path)
+    banned = _chars(cfg, "banned")
+    allow = _chars(cfg, "source_allow")
+    words = cfg.get("words", {}).get("banned", [])
+    word_re = re.compile(r"\b(" + "|".join(re.escape(w) for w in words) + r")\b", re.I) \
+        if words else None
+
+    for i, line in enumerate(lines, 1):
+        for j, ch in enumerate(line, 1):
+            if ch in banned:
+                findings.append(Finding(
+                    "banned-codepoint", path, i, j,
+                    f"U+{ord(ch):04X} {_name(ch)} is banned",
+                ))
+            elif ord(ch) > 127 and ch not in allow:
+                findings.append(Finding(
+                    "unknown-non-ascii", path, i, j,
+                    f"U+{ord(ch):04X} {_name(ch)} is neither banned nor allowlisted; "
+                    f"add it to the config with a reason, or remove it",
+                ))
+        if word_re:
+            for m in word_re.finditer(line):
+                findings.append(Finding(
+                    "banned-word", path, i, m.start() + 1,
+                    f'"{m.group(1)}" is on the banned word list',
+                ))
+
+    findings += check_caps(path, lines, cfg)
+    return suppress(findings, allowed)
+
+
+def check_caps(path, lines, cfg):
+    pattern = cfg.get("caps", {}).get("heading_regex")
+    if not pattern:
+        return []
+    heading_re = re.compile(pattern)
+    findings = []
+    for i, line in enumerate(lines, 1):
+        m = heading_re.match(line)
+        if not m:
+            continue
+        cap = int(m.group(1))
+        body = []
+        for nxt in lines[i:]:
+            if nxt.startswith("#") or nxt.strip() == "---":
+                break
+            body.append(nxt)
+        text = "\n".join(body).strip()
+        if len(text) > cap:
+            findings.append(Finding(
+                "char-cap", path, i, 1,
+                f"block under this heading is {len(text)} characters against its "
+                f"declared cap of {cap}",
+            ))
+    return findings
+
+
+# --------------------------------------------------------------------------
+# artifact rules
+# --------------------------------------------------------------------------
+
+def _load_yaml(path):
+    try:
+        import yaml
+    except ImportError as e:
+        raise LinterError(f"needs pyyaml (already in requirements.txt): {e}")
+    try:
+        with open(path, encoding="utf-8") as f:
+            return yaml.safe_load(f) or {}
+    except Exception as e:                                     # noqa: BLE001
+        raise LinterError(f"{path} is not loadable YAML: {e}")
+
+
+def _resume_data_files(root, cfg):
+    pattern = cfg.get("artifacts", {}).get("resume_data_glob", "resumes/*.yaml")
+    return sorted(glob.glob(os.path.join(root, pattern)))
+
+
+def check_placeholders(root, cfg):
+    markers = cfg.get("artifacts", {}).get("placeholder_markers", [])
+    findings = []
+    for path in _resume_data_files(root, cfg):
+        lines = read_lines(path)
+        allowed, _ = parse_pragmas(lines, path)
+        found = []
+        for i, line in enumerate(lines, 1):
+            for marker in markers:
+                col = line.find(marker)
+                if col >= 0:
+                    found.append(Finding(
+                        "placeholder-marker", path, i, col + 1,
+                        f'unresolved marker "{marker}" would render into the artifact',
+                    ))
+            for m in re.finditer(r"[A-Za-z0-9)\]]\?(?=[,\]\s]|$)", line):
+                if _in_skills_block(lines, i):
+                    found.append(Finding(
+                        "placeholder-marker", path, i, m.start() + 2,
+                        "skills entry still carries an unconfirmed marker",
+                    ))
+        findings += suppress(found, allowed)
+    return findings
+
+
+def _in_skills_block(lines, lineno):
+    for prev in range(lineno - 1, 0, -1):
+        line = lines[prev - 1]
+        if not line.strip():
+            continue
+        if re.match(r"^\S", line):
+            return line.strip().lower().startswith("skills")
+    return False
+
+
+def check_not_ready(root, cfg):
+    art = cfg.get("artifacts", {})
+    marker = art.get("not_ready_marker")
+    portfolio = os.path.join(root, art.get("portfolio", "content/portfolio.yaml"))
+    if not marker or not os.path.exists(portfolio):
+        return []
+    data = _load_yaml(portfolio)
+    flagged = set()
+    for key, field in (("experience", "org"), ("projects", "name")):
+        for entry in data.get(key, []) or []:
+            bullets = entry.get("bullets", {})
+            blob = str(bullets)
+            if marker in blob and entry.get(field):
+                flagged.add(entry[field])
+    if not flagged:
+        return []
+
+    findings = []
+    for path in _resume_data_files(root, cfg):
+        lines = read_lines(path)
+        data = _load_yaml(path)
+        names = [e.get("org") for e in data.get("experience", []) or []]
+        names += [p.get("name") for p in data.get("projects", []) or []]
+        for name in names:
+            if name in flagged:
+                lineno = next((i for i, l in enumerate(lines, 1) if name in l), 1)
+                findings.append(Finding(
+                    "not-ready-entry", path, lineno, 1,
+                    f'"{name}" is flagged not ready in the portfolio '
+                    f"({marker}) and must not render onto a resume",
+                ))
+    return findings
+
+
+def check_font_floor(root, cfg):
+    font = cfg.get("font", {})
+    floor = font.get("floor_pt")
+    if floor is None:
+        return []
+    named = {(s["file"], s["line"]): s["size_pt"] for s in font.get("sub_floor_sites", [])}
+    findings = []
+    for rel in font.get("files", []):
+        path = os.path.join(root, rel)
+        if not os.path.exists(path):
+            continue
+        for i, line in enumerate(read_lines(path), 1):
+            for m in SIZE_RE.finditer(line):
+                size = float(m.group(1))
+                if size >= floor:
+                    continue
+                want = named.get((rel, i))
+                if want is None:
+                    findings.append(Finding(
+                        "font-floor", path, i, m.start() + 1,
+                        f"{size:g}pt is below the {floor}pt floor and this call site "
+                        f"is not named in {CONFIG_NAME}",
+                    ))
+                elif float(want) != size:
+                    findings.append(Finding(
+                        "font-floor", path, i, m.start() + 1,
+                        f"{size:g}pt does not match the {want}pt named for this site "
+                        f"in {CONFIG_NAME}",
+                    ))
+    return findings
+
+
+def check_internal_only(root, cfg, paths=None):
+    key = cfg.get("wiring", {}).get("internal_only_key", "internal_only")
+    key_re = re.compile(rf"^\s*{re.escape(key)}\s*:", re.M)
+    if paths is None:
+        targets = _tracked_text_files(root, cfg)
+    else:
+        targets = paths
+    findings = []
+    for path in targets:
+        for i, line in enumerate(read_lines(path), 1):
+            if key_re.match(line):
+                findings.append(Finding(
+                    "internal-only-tracked", path, i, 1,
+                    f"{key} must live in a gitignored sidecar, never in a tracked file",
+                ))
+    return findings
+
+
+def _tracked_text_files(root, cfg):
+    exts = set(cfg.get("scan", {}).get("extensions", []))
+    proc = subprocess.run(["git", "-C", root, "ls-files", "-z"],
+                          capture_output=True)
+    if proc.returncode != 0:
+        return [p for p in collect_files(root, cfg)]
+    out = []
+    for rel in proc.stdout.decode("utf-8").split("\0"):
+        if not rel or _excluded(rel, cfg):
+            continue
+        if os.path.splitext(rel)[1].lower() in exts:
+            path = os.path.join(root, rel)
+            if os.path.exists(path):
+                out.append(path)
+    return out
+
+
+def check_rule_file_wiring(root, cfg):
+    wiring = cfg.get("wiring", {})
+    key = wiring.get("generation_rule_key")
+    entry_points = wiring.get("entry_points", [])
+    if not key:
+        return []
+    blobs = []
+    for rel in entry_points:
+        path = os.path.join(root, rel)
+        if os.path.exists(path):
+            blobs.append("\n".join(read_lines(path)))
+    entry_text = "\n".join(blobs)
+
+    key_re = re.compile(rf"^{re.escape(key)}\s*:", re.M)
+    findings = []
+    for path in collect_files(root, cfg):
+        if os.path.splitext(path)[1].lower() not in (".yaml", ".yml"):
+            continue
+        lines = read_lines(path)
+        lineno = next((i for i, l in enumerate(lines, 1) if key_re.match(l)), None)
+        if lineno is None:
+            continue
+        rel = os.path.relpath(path, root)
+        if rel not in entry_text and os.path.basename(rel) not in entry_text:
+            findings.append(Finding(
+                "orphan-rule-file", path, lineno, 1,
+                f"declares {key} but no entry point ({', '.join(entry_points)}) "
+                f"points at it, so the loop would never read it",
+            ))
+    return findings
+
+
+# --------------------------------------------------------------------------
+# pdf rules
+# --------------------------------------------------------------------------
+
+def _pipeline_pdfs(root, cfg):
+    art = cfg.get("artifacts", {})
+    pattern = art.get("resume_data_glob", "resumes/*.yaml").replace(".yaml", ".pdf")
+    out = []
+    for path in sorted(glob.glob(os.path.join(root, pattern))):
+        if art.get("pdf_requires_sibling_data", True):
+            if not os.path.exists(os.path.splitext(path)[0] + ".yaml"):
+                continue                      # an input artifact, not our output
+        out.append(path)
+    return out
+
+
+def check_pdf(path, cfg):
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    try:
+        import pdf_text
+    except ImportError as e:
+        raise LinterError(f"cannot import pdf_text: {e}")
+    try:
+        text = pdf_text.extract_text(path)
+        pages = pdf_text.page_count(path)
+    except pdf_text.PdfTextError as e:
+        raise LinterError(f"cannot read rendered text from {path}: {e}")
+
+    banned = _chars(cfg, "banned")
+    allow = _chars(cfg, "pdf_allow")
+    findings = []
+    for i, line in enumerate(text.splitlines(), 1):
+        for j, ch in enumerate(line, 1):
+            if ch in banned:
+                findings.append(Finding(
+                    "pdf-banned-codepoint", path, i, j,
+                    f"U+{ord(ch):04X} {_name(ch)} in rendered output",
+                ))
+            elif ord(ch) > 127 and ch not in allow:
+                findings.append(Finding(
+                    "pdf-unknown-non-ascii", path, i, j,
+                    f"U+{ord(ch):04X} {_name(ch)} in rendered output is not on the "
+                    f"PDF allowlist",
+                ))
+    max_pages = cfg.get("artifacts", {}).get("max_pages")
+    if max_pages and pages > max_pages:
+        findings.append(Finding(
+            "resume-one-page", path, 1, 1,
+            f"renders to {pages} pages against a limit of {max_pages}",
+        ))
+    return findings
+
+
+# --------------------------------------------------------------------------
+# driver
+# --------------------------------------------------------------------------
+
+IMPLEMENTED = {
+    "banned-codepoint", "unknown-non-ascii", "banned-word", "pragma-missing-reason",
+    "char-cap", "placeholder-marker", "not-ready-entry", "font-floor",
+    "internal-only-tracked", "orphan-rule-file", "pdf-banned-codepoint",
+    "pdf-unknown-non-ascii", "resume-one-page",
+}
+
+
+def verify_register(cfg):
+    """A rule marked enforced with no code, or code with no register entry, is a
+    silent hole. Both directions are checked against the canonical config. A
+    fixture config carries no register and overrides one section, so the
+    unregistered-code direction is checked only where a register exists."""
+    enforced = set(enforced_rule_ids(cfg))
+    missing = enforced - IMPLEMENTED
+    if missing:
+        raise LinterError(
+            f"{CONFIG_NAME} marks these enforced with no implementation: {sorted(missing)}")
+    if cfg.get("rules"):
+        extra = IMPLEMENTED - enforced
+        if extra:
+            raise LinterError(
+                f"these are implemented but not in the register: {sorted(extra)}")
+
+
+def lint(root, cfg, paths=None):
+    findings = []
+    if paths:
+        text_paths = []
+        for path in paths:
+            if not os.path.exists(path):
+                raise LinterError(f"no such path: {path}")
+            if path.lower().endswith(".pdf"):
+                findings += check_pdf(path, cfg)
+            else:
+                findings += check_text(path, cfg)
+                text_paths.append(path)
+        findings += check_internal_only(root, cfg, paths=text_paths)
+        return findings
+
+    for path in collect_files(root, cfg):
+        findings += check_text(path, cfg)
+    findings += check_placeholders(root, cfg)
+    findings += check_not_ready(root, cfg)
+    findings += check_font_floor(root, cfg)
+    findings += check_internal_only(root, cfg)
+    findings += check_rule_file_wiring(root, cfg)
+    for pdf in _pipeline_pdfs(root, cfg):
+        findings += check_pdf(pdf, cfg)
+    return findings
+
+
+# --------------------------------------------------------------------------
+# manifest
+# --------------------------------------------------------------------------
+
+def render_manifest(cfg):
+    meta = cfg.get("meta", {})
+    rules = cfg.get("rules", [])
+    enforced = [r for r in rules if r.get("status") == "enforced"]
+    declared = [r for r in rules if r.get("status") != "enforced"]
+    words = ", ".join(cfg.get("words", {}).get("banned", []))
+
+    out = []
+    add = out.append
+    add("# Writing rules manifest")
+    add("")
+    add(f"Generated from `{CONFIG_NAME}` by `{meta.get('enforcer')} --manifest`. "
+        f"Do not hand edit: hand maintaining this file would reintroduce the drift "
+        f"the config exists to remove.")
+    add("")
+    add(f"Config last updated {meta.get('updated')}. "
+        f"{len(enforced)} rules enforced, {len(declared)} declared and not enforced.")
+    add("")
+    add("## Enforced")
+    add("")
+    add("| Rule id | Rule | Stated in |")
+    add("|---|---|---|")
+    for r in enforced:
+        add(f"| `{r['id']}` | {r['title']} | {', '.join(f'`{s}`' for s in r.get('sources', []))} |")
+    add("")
+    for r in enforced:
+        if r.get("note"):
+            add(f"- **`{r['id']}`**: {r['note']}")
+    add("")
+    add("## Declared, not enforced")
+    add("")
+    add("A rule stated and not checked should be visible as such rather than implied "
+        "to be covered.")
+    add("")
+    add("| Rule id | Rule | Stated in | Why it is not enforced |")
+    add("|---|---|---|---|")
+    for r in declared:
+        add(f"| `{r['id']}` | {r['title']} | "
+            f"{', '.join(f'`{s}`' for s in r.get('sources', []))} | "
+            f"{' '.join(r.get('reason', '').split())} |")
+    add("")
+    add("## Banned codepoints")
+    add("")
+    add("| Codepoint | Name |")
+    add("|---|---|")
+    for cp in cfg.get("codepoints", {}).get("banned", []):
+        add(f"| U+{cp} | {_name(chr(int(cp, 16)))} |")
+    add("")
+    add("## Allowlists")
+    add("")
+    add("Every entry carries a date and a reason. An allowlist is not grown to make a "
+        "run pass.")
+    add("")
+    add("| Scope | Codepoint | Name | Dated | Reason |")
+    add("|---|---|---|---|---|")
+    for scope, key in (("source", "source_allow"), ("rendered PDF", "pdf_allow")):
+        for e in cfg.get("codepoints", {}).get(key, []):
+            add(f"| {scope} | U+{e['cp']} | {_name(chr(int(e['cp'], 16)))} | "
+                f"{e['dated']} | {' '.join(e['reason'].split())} |")
+    add("")
+    add("## Named exemptions")
+    add("")
+    add("| Kind | Where | Dated | Reason |")
+    add("|---|---|---|---|")
+    for e in cfg.get("scan", {}).get("exclude_paths", []):
+        add(f"| scan path | `{e['path']}` | {e['dated']} | {' '.join(e['reason'].split())} |")
+    for s in cfg.get("font", {}).get("sub_floor_sites", []):
+        add(f"| sub floor font | `{s['file']}:{s['line']}` at {s['size_pt']}pt | "
+            f"{s['dated']} | {' '.join(s['reason'].split())} |")
+    add("")
+    add("## Banned words")
+    add("")
+    # Assembled so this source carries no live pragma while the manifest gets one.
+    pragma = "writing-" + 'lint: allow=banned-word reason="the manifest lists them"'
+    add(f"{words} <!-- {pragma} -->")
+    add("")
+    add("Suppress a single line with a pragma carrying a reason. The pragma covers its "
+        "own line only, and a pragma without a reason is itself a violation "
+        "(`pragma-missing-reason`).")
+    add("")
+    return "\n".join(out) + "\n"
+
+
+# --------------------------------------------------------------------------
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
+    ap.add_argument("--root", default=ROOT, help="repo root to sweep")
+    ap.add_argument("--paths", nargs="+", help="lint these paths only, exclusions ignored")
+    ap.add_argument("--manifest", action="store_true", help="regenerate the manifest")
+    ap.add_argument("--quiet", action="store_true", help="findings only, no summary")
+    args = ap.parse_args()
+
+    root = os.path.abspath(args.root)
+    try:
+        cfg = load_config(root)
+        verify_register(cfg)
+        if args.manifest:
+            out = os.path.join(ROOT, cfg.get("meta", {}).get("manifest", "WRITING-RULES.md"))
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(render_manifest(cfg))
+            print(f"wrote {os.path.relpath(out, ROOT)}")
+            return 0
+        findings = lint(root, cfg, args.paths)
+    except LinterError as e:
+        print(f"lint_writing: {e}", file=sys.stderr)
+        return 2
+
+    findings.sort(key=lambda f: (f.path, f.line, f.col, f.rule))
+    for f in findings:
+        print(f)
+    if not args.quiet:
+        scope = f"{len(args.paths)} path(s)" if args.paths else os.path.relpath(root, ROOT) or "repo"
+        if findings:
+            rules = sorted({f.rule for f in findings})
+            print(f"\n{len(findings)} violation(s) in {scope}: {', '.join(rules)}",
+                  file=sys.stderr)
+        else:
+            print(f"clean: {scope}", file=sys.stderr)
+    return 1 if findings else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

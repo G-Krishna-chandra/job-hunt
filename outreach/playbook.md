@@ -41,10 +41,11 @@ bonus for referring someone who gets hired), so it's a lower ask than it feels.
 ---
 
 ## Templates
-Fill the [brackets]. Keep the writing rules from CLAUDE.md: direct, and no em dashes
-or en dashes anywhere (U+2014, U+2013). Use a comma, a colon, or a full stop instead.
-Plain ASCII hyphens in ranges like Tue-Thu are fine. The LinkedIn note has a hard
-300 character cap; count it before sending, do not eyeball it.
+Fill the [brackets]. Punctuation and length rules are defined in `writing-rules.toml`
+and enforced by `scripts/lint_writing.py`; they are not restated here, because three
+copies of one rule is how the en dashes survived the first cleanup. The character cap
+is declared in each note's own heading below, which is what the checker reads, so a
+new capped block gets covered by writing its cap into the heading.
 
 ### Cold email to an engineer (artifact-led)
 Subject: quick question about [specific thing]
