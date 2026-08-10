@@ -1,0 +1,20 @@
+# generated resumes contain tailored personal content
+resumes/*.pdf
+resumes/*.png
+# keep the schema reference and any per-company data you want versioned
+!resumes/EXAMPLE.yaml
+# outreach drafts may contain contacts
+outreach/*.md
+!outreach/playbook.md
+# secrets
+.env
+__pycache__/
+
+# internal_only sidecars: never tracked, never in an artifact
+content/internal/
+
+# fixture PDFs are build artifacts, rebuilt by tests/negative_control.py
+tests/fixtures/pdf/*.pdf
+
+# macOS noise
+.DS_Store

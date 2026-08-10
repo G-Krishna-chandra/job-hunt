@@ -1,0 +1,36 @@
+---
+description: Run the full tailor-and-outreach loop for one job posting
+argument-hint: <path-to-JD.txt | job URL | paste the JD after the command>
+---
+
+Run the job-search loop defined in CLAUDE.md for this posting:
+
+$ARGUMENTS
+
+If $ARGUMENTS is a URL, read it with `.venv/bin/python scripts/fetch_jd.py <url>`
+(handles Greenhouse, Lever, Ashby, and Workday, which a plain fetch cannot read). If
+the script errors, ask me to paste the text; do not infer the role from the URL. If
+$ARGUMENTS is a file path, read it. If it's raw text, use it directly. If nothing
+usable was given, ask me to paste the JD.
+
+Then execute all six steps from CLAUDE.md and report back concisely:
+
+1. Classify: primary/secondary tag, the hard keywords, the work-authorization
+   signal (flag any citizenship/clearance requirement loudly), and the team.
+2. Select content from content/portfolio.yaml (experience framing, 2-3 top
+   projects, coursework subset, keyword-ordered skills).
+3. Gap check: if nothing fits the primary tag even after reframing, run the Build
+   path from CLAUDE.md: name the gap, research 2-3 candidate projects, rank them on
+   the signal rubric, and present the top idea with a one-paragraph design. Wait for
+   my go before writing code (unless I've set auto-build), then build it in a new
+   standalone repo, graduate it into content/portfolio.yaml, and re-select.
+4. Write resumes/<Company>_<Role>.yaml and run scripts/build_resume.py to produce
+   the PDF. Confirm it's one page.
+5. Draft outreach: name 2-3 targets, find emails via scripts/find_emails.py, and
+   write outreach/<Company>.md with an artifact-led email + a short LinkedIn note.
+6. Append the row to jobs/tracker.csv with a follow-up date 5-7 days out.
+
+Do NOT submit the application or send anything. Stage it all and give me:
+- the resume PDF path
+- the outreach draft path
+- anything you need from me (a missing metric, a CONFIRM field, a build/reframe decision)
