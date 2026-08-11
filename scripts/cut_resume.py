@@ -144,9 +144,15 @@ def render_and_measure(lines, workdir):
 def fit(lines, ranked, cfg, workdir):
     """Largest set that fits, not the smallest set that is relevant.
 
-    Greedy by rank: start from the pinned entries, then add ranked entries in order
-    while the document still holds one page. Filtering by relevance alone produced a
+    Greedy by rank: start from the pinned entries, then work down the ranking taking
+    every entry that still leaves one page. Filtering by relevance alone produced a
     page a quarter empty, which is a defect the one page ceiling could not see.
+
+    An entry that would spill is skipped rather than ending the walk, because rank
+    order and height are unrelated. Stopping at the first one that does not fit
+    stranded rank mlcompiler,hackmarket,cris,technologies at 93.0% fill, under the
+    floor, while technologies was still unplaced and would have taken it to 101.3%.
+    That is this tool handing the gate something the gate then refuses.
     """
     blocks, sections = parse(lines)
     keep = set(pinned_ids(lines, blocks, sections, cfg))
@@ -157,10 +163,13 @@ def fit(lines, ranked, cfg, workdir):
             continue
         pages, fill = render_and_measure(cut(lines, keep | {bid}), workdir)
         if pages > cfg.get("max_pages", 1):
-            print(f"  + {bid:<14} would spill to {pages} pages, stopping")
-            break
+            print(f"  + {bid:<14} would spill to {pages} pages, skipped")
+            continue
         keep.add(bid)
         print(f"  + {bid:<14} {pages} page(s), fill {fill * 100:.1f}%")
+    unranked = sorted(set(blocks) - keep - set(ranked))
+    if unranked:
+        print(f"  not ranked, never considered: {unranked}")
     return keep
 
 

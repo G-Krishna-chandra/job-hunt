@@ -27,3 +27,6 @@ tests/fixtures/typst/*.pdf
 
 # pdflatex build artifacts, rebuilt by tests/negative_control.py
 tests/fixtures/tex/
+
+# --fit scratch renders
+.fit-work/
