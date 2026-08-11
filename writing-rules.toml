@@ -156,15 +156,51 @@ files = ["templates/resume.typ"]
 shorthands = ["--", "...", "~"]
 
 # ---------------------------------------------------------------------------
+# TeX markup shorthands. Measured 2026-08-12 on pdfTeX 3.141592653-2.6-1.40.29
+# by tests/characterize_tex.py, which builds its probe document from the master's
+# own preamble so the font and encoding are the ones a real resume renders under:
+#   --  -> U+2013 EN DASH        ---  -> U+2014 EM DASH
+#
+# The list is shorter than the Typst one rather than copied from it, because two
+# sequences that transform under Typst do not transform here:
+#   ...  stays three ASCII periods
+#   ~    renders as an ordinary space, not U+00A0
+# So the nbsp-capability entry below does not apply to this path, and the ellipsis
+# is safe to type.
+#
+# The backtick quote forms do transform, to curly quotes, and are deliberately NOT
+# listed. Curly quotes are allowlisted in PDF scope as correct typography, which is
+# the ruling already recorded for the Typst smartquote. Only characters that are
+# defects in the output are prevented here.
+#
+# This matters more than its Typst counterpart did. Under Typst a resume bullet
+# arrived as a data value that was never parsed as markup, which is what
+# template-identity guaranteed. The .tex master holds final wording AS markup, so
+# every bullet travels this path.
+#
+# "--" covers "---" too: a triple hyphen contains a double, so a typed em dash is
+# reported once rather than twice. Comments are stripped TeX style, and the URL
+# argument of \href is dropped because a link target is not typeset.
+# templates/master-resume.tex and resumes/*.tex hold zero occurrences today.
+# ---------------------------------------------------------------------------
+[tex_markup]
+files = ["templates/master-resume.tex"]
+globs = ["resumes/*.tex"]
+shorthands = ["--"]
+
+# ---------------------------------------------------------------------------
 # Generated artifacts
 # ---------------------------------------------------------------------------
 [artifacts]
 resume_data_glob = "resumes/*.yaml"
 portfolio = "content/portfolio.yaml"
-# A pipeline produced PDF is one with a sibling data file of the same stem. That
+# A pipeline produced PDF is one with a sibling source file of the same stem. That
 # is what makes resumes/Your Full Name's Resume.pdf an input rather than output,
-# without naming it in an exemption list that would outlive its reason.
+# without naming it in an exemption list that would outlive its reason. The .tex is
+# listed because the resume source moved there; reading only .yaml would have left
+# every rendered resume unswept while appearing to cover them.
 pdf_requires_sibling_data = true
+pdf_sibling_extensions = [".yaml", ".tex"]
 placeholder_markers = ["CONFIRM", "AWAITING WRITE-UP"]
 not_ready_marker = "AWAITING WRITE-UP"
 max_pages = 1
@@ -304,7 +340,7 @@ title = "No banned codepoints in rendered PDF text"
 sources = [
   { note = "the punctuation rule applied to rendered output" },
 ]
-note = "Separate claim from source cleanliness. Typesetting can substitute characters."
+note = "Separate claim from source cleanliness. Typesetting can substitute characters. This and the three rules below were unreachable on the .tex path from 2026-08-11 to 2026-08-12, recorded then as tex-pdf-unchecked, because no TeX engine was installed and nothing rendered the tailored .tex. pdflatex now renders it inside scripts/apply_gate.py and all four apply, so that entry is closed and gone."
 
 [[rules]]
 id = "pdf-unknown-non-ascii"
@@ -494,33 +530,13 @@ extractor's conservatism is load bearing. If authority for the PDF check ever mo
 poppler, this stops being detected and nothing would announce that."""
 
 [[rules]]
-id = "tex-pdf-unchecked"
-status = "declared"
-title = "The PDF rendered from the .tex path is not checked by this repo"
-sources = [
-  { note = "no TeX engine on this machine; recorded 2026-08-11" },
-]
-reason = """The loop now emits a tailored .tex and stops. There is no pdflatex, xelatex, \
-lualatex, tectonic, or TeX Live install here, so nothing renders it and none of the PDF \
-checks run against it. Specifically NOT applied to the .tex path: pdf-banned-codepoint, \
-pdf-unknown-non-ascii, resume-one-page, and placeholder-marker on rendered output. Those \
-four remain enforced for the Typst path, which still renders. the user compiles the .tex in \
-Overleaf under pdfLaTeX and checks the page count by hand. This entry exists so the gap is \
-visible rather than implied; installing BasicTeX closes it and the checks apply unchanged."""
-
-[[rules]]
 id = "tex-markup-shorthand"
-status = "declared"
+status = "enforced"
 title = "No transformable shorthand in .tex body text"
 sources = [
-  { note = "expected by analogy with the measured Typst behaviour; not measured" },
+  { note = "measured 2026-08-12, tests/characterize_tex.py; it was declared and unenforced from 2026-08-11 while the premise was unmeasured" },
 ]
-reason = """TeX is expected to convert -- to an en dash and --- to an em dash in body \
-text, the same class of transform measured for Typst in Phase 3. Expected is not measured, \
-and measuring needs an engine this machine does not have, so the rule is not enforced on an \
-unconfirmed premise. templates/master-resume.tex contains zero occurrences today, checked \
-with comments stripped, so adopting it later starts from a clean file. The fixture and the \
-.typ scoped implementation it would copy already exist."""
+note = "Scoped to .tex body text with comments stripped and the URL argument of \\href dropped. Measured rather than assumed by analogy: the ellipsis and the tilde transform under Typst and do not transform here, so both are absent from the list."
 
 [[rules]]
 id = "not-x-its-y"

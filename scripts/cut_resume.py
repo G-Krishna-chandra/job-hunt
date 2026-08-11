@@ -23,9 +23,10 @@ reading it rather than by assuming a delete is enough:
   3. `\\section{Technologies}` sits INSIDE its entry block, so it needs no
      special handling; cutting that id removes its heading too.
 
---verify-each is a static check: it deletes each block in turn and confirms the
-result is brace and environment balanced. That is weaker than compiling, and it
-is not a substitute for it.
+--verify-each deletes each block in turn and compiles the result. It checked brace
+and environment balance only for as long as no engine was installed, which was the
+weaker claim. Balance is still checked first, so an unbalanced cut is reported as
+unbalanced rather than as a compile failure.
 """
 import argparse
 import difflib
@@ -112,12 +113,7 @@ def pinned_ids(lines, blocks, sections, cfg):
 
 
 def render_and_measure(lines, workdir):
-    """Compile a candidate cut and measure how full its last page is.
-
-    Needs a TeX engine. There is none on this machine, so --fit cannot run yet; it
-    is written against the interface it will use so that installing BasicTeX is the
-    only remaining step, not a rewrite.
-    """
+    """Compile a candidate cut and measure how full its last page is."""
     engine = shutil.which("pdflatex")
     if not engine:
         raise SystemExit(
@@ -254,19 +250,35 @@ def main():
         return 0
 
     if args.verify_each:
-        print(f"deleting each of {len(blocks)} blocks in turn (static balance check)")
+        workdir = os.path.join(ROOT, ".fit-work")
+        engine = shutil.which("pdflatex")
+        if not engine:
+            raise SystemExit(
+                "--verify-each compiles each cut and needs pdflatex, which is not "
+                "installed. Balance alone was the weaker claim this replaced."
+            )
+        print(f"deleting each of {len(blocks)} blocks in turn, compiling every result")
         bad = 0
-        for bid in sorted(blocks):
-            keep = set(blocks) - {bid}
-            ok = balanced(cut(lines, keep))
-            print(f"  drop {bid:<14} {'balanced' if ok else 'UNBALANCED'}")
-            bad += 0 if ok else 1
-        ok_all = balanced(cut(lines, set()))
-        print(f"  drop everything    {'balanced' if ok_all else 'UNBALANCED'}")
-        bad += 0 if ok_all else 1
-        print("\nstatic verification " + ("PASSED" if not bad else f"FAILED ({bad})"))
-        print("This is brace and environment balance only. It does not prove the\n"
-              "document compiles; that needs a TeX engine.")
+        cases = [(bid, set(blocks) - {bid}) for bid in sorted(blocks)]
+        cases.append(("(everything)", set()))
+        for bid, keep in cases:
+            out = cut(lines, keep)
+            if not balanced(out):
+                print(f"  drop {bid:<14} UNBALANCED, not offered to the engine")
+                bad += 1
+                continue
+            try:
+                pages, fill = render_and_measure(out, workdir)
+            except SystemExit as e:
+                print(f"  drop {bid:<14} DID NOT COMPILE")
+                for line in str(e).splitlines()[-4:]:
+                    print(f"      {line}")
+                bad += 1
+                continue
+            print(f"  drop {bid:<14} compiles, {pages} page(s), fill {fill * 100:5.1f}%")
+        print("\nverification " + ("PASSED" if not bad else f"FAILED ({bad})"))
+        print("Each cut was compiled, not merely checked for balance. Page counts\n"
+              "above are of the cut alone and are not a claim about any tailored file.")
         return 1 if bad else 0
 
     if args.diff:

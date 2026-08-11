@@ -203,6 +203,21 @@ def main():
         "#text[a -- b]\n"
     ))
 
+    # --- tex-markup-shorthand: comment and href URL must NOT fire, body text must --
+    write("tex_markup/writing-rules.toml", (
+        "[meta]\n"
+        'updated = "2026-08-12"\n'
+        "\n"
+        "[tex_markup]\n"
+        'files = ["resume.tex"]\n'
+        'shorthands = ["--"]\n'
+    ))
+    write("tex_markup/resume.tex", (
+        "% entry marker ---- and a --root flag, both inside a TeX comment\n"
+        "\\href{https://example.com/a--b}{Link label carrying no shorthand}\n"
+        "\\item Built a Python -- Flask pipeline that shipped.\n"
+    ))
+
     # --- stale-citation: config cites a line that no longer says that ----------
     write("stale_citation/CLAUDE.md", (
         "# Entry point\n"

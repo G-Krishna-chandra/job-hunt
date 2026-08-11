@@ -9,8 +9,12 @@ Order of operations, which is the whole point:
 Run it in two steps, around generation:
 
     python scripts/apply_gate.py --snapshot
-    ...generate the resume data, the outreach draft, the tracker row...
-    python scripts/apply_gate.py --run --resume-data resumes/X.yaml --outreach outreach/X.md
+    ...cut the tailored .tex, draft the outreach, add the tracker row...
+    python scripts/apply_gate.py --run --resume-tex resumes/X.tex --outreach outreach/X.md
+
+--resume-tex is linted as source, then rendered with pdflatex and linted again as a
+PDF. It stopped at source while no engine was installed, which was recorded as
+tex-pdf-unchecked and printed as four NOT CHECKED rule names on every run.
 
 What it refuses on:
 
@@ -27,8 +31,10 @@ import fnmatch
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LINTER = os.path.join(ROOT, "scripts", "lint_writing.py")
@@ -132,6 +138,42 @@ def check_template_identity():
     return []
 
 
+def render_tex(tex_path):
+    """Compile the tailored .tex and put the PDF beside it. -> (pdf path, error).
+
+    Rendered in a scratch directory and copied in, because pdflatex writes .aux and
+    .log next to its output and resumes/ is an artifact directory whose contents the
+    registry check reads.
+
+    A missing engine is a gate failure, not a refusal with a note. This path stopped
+    at source for a day under tex-pdf-unchecked, with the four PDF rules printed as
+    NOT CHECKED every run. Printing that again while an engine is installed would be
+    the gate lying about its own coverage.
+    """
+    engine = shutil.which("pdflatex")
+    if not engine:
+        raise GateError(
+            "no pdflatex on PATH, so the tailored .tex cannot be rendered and "
+            "pdf-banned-codepoint, pdf-unknown-non-ascii, resume-one-page, and "
+            "resume-page-fill cannot run against it. Install BasicTeX and re-run."
+        )
+    src = os.path.abspath(tex_path)
+    work = tempfile.mkdtemp(prefix="apply-gate-render-")
+    try:
+        proc = subprocess.run(
+            [engine, "-interaction=nonstopmode", "-halt-on-error",
+             "-output-directory", work, src],
+            capture_output=True, text=True)
+        built = os.path.join(work, os.path.splitext(os.path.basename(src))[0] + ".pdf")
+        if proc.returncode != 0 or not os.path.exists(built):
+            return None, "\n".join(proc.stdout.splitlines()[-15:])
+        out_pdf = os.path.splitext(src)[0] + ".pdf"
+        shutil.copyfile(built, out_pdf)
+        return out_pdf, None
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def run_linter(paths, label):
     """Exit 2 means the checks never ran. That is a refusal, not a pass."""
     proc = subprocess.run([sys.executable, LINTER, "--paths", *paths],
@@ -167,25 +209,19 @@ def gate(args):
         print(f"gate: linted {len(sources)} generated source file(s), "
               f"{'refused' if code else 'clean'}")
 
-    # 1b. the .tex path stops at source. Say what is therefore unchecked, every run.
+    # 1b. the .tex path: lint the source, then render it and lint what it renders
     if args.resume_tex:
         out, code = run_linter([os.path.abspath(args.resume_tex)], "the tailored .tex")
         if code != 0:
             refusals += out
         print(f"gate: linted {os.path.relpath(args.resume_tex, ROOT)}, "
               f"{'refused' if code else 'clean'}")
-        print("gate: NOT CHECKED on this path, because no TeX engine is installed:")
-        for rule in ("pdf-banned-codepoint", "pdf-unknown-non-ascii",
-                     "resume-one-page", "placeholder-marker on rendered output"):
-            print(f"        {rule}")
-        print("      Compile in Overleaf under pdfLaTeX and check the page count by "
-              "hand.\n      See tex-pdf-unchecked in WRITING-RULES.md.")
 
     # 2. the template must be the committed one before anything is rendered
     refusals += check_template_identity()
 
     # 3. render, and remember exactly what was produced
-    rendered = None
+    rendered = []
     if args.resume_data:
         out_pdf = os.path.splitext(args.resume_data)[0] + ".pdf"
         proc = subprocess.run(
@@ -194,37 +230,42 @@ def gate(args):
         if proc.returncode != 0:
             refusals.append(f"render failed:\n      {proc.stderr.strip()}")
         else:
-            rendered = (out_pdf, sha(out_pdf))
-            if args.test_swap_with:
-                # Test only. Simulates the subtle failure this check exists for:
-                # a previous run's PDF sitting where the fresh one should be.
-                import shutil
-                shutil.copyfile(args.test_swap_with, out_pdf)
-            print(f"gate: rendered {os.path.relpath(out_pdf, ROOT)} "
-                  f"sha {rendered[1][:12]}")
+            rendered.append((out_pdf, sha(out_pdf)))
+    if args.resume_tex:
+        out_pdf, err = render_tex(args.resume_tex)
+        if err:
+            refusals.append(f"render failed:\n      {err}")
+        else:
+            rendered.append((out_pdf, sha(out_pdf)))
+
+    for out_pdf, digest in rendered:
+        if args.test_swap_with:
+            # Test only. Simulates the subtle failure this check exists for:
+            # a previous run's PDF sitting where the fresh one should be.
+            shutil.copyfile(args.test_swap_with, out_pdf)
+        print(f"gate: rendered {os.path.relpath(out_pdf, ROOT)} sha {digest[:12]}")
 
     # 4. lint the FRESH artifact, and prove it is the one just rendered
-    if rendered:
-        path, at_render = rendered
+    for path, at_render in rendered:
         if not os.path.exists(path):
             refusals.append(f"stale-artifact  {path} vanished between render and lint")
-        else:
-            at_lint = sha(path)
-            if at_lint != at_render:
-                refusals.append(
-                    f"stale-artifact  {os.path.relpath(path, ROOT)} changed between "
-                    f"render and lint\n"
-                    f"      rendered sha {at_render[:12]}, linted sha {at_lint[:12]}.\n"
-                    f"      The file checked is not the file this run produced."
-                )
-            else:
-                print(f"gate: artifact identity confirmed, sha {at_lint[:12]} "
-                      f"unchanged from render to lint")
-                out, code = run_linter([path], "the rendered PDF")
-                if code != 0:
-                    refusals += out
-                print(f"gate: linted the rendered PDF, "
-                      f"{'refused' if code else 'clean'}")
+            continue
+        at_lint = sha(path)
+        if at_lint != at_render:
+            refusals.append(
+                f"stale-artifact  {os.path.relpath(path, ROOT)} changed between "
+                f"render and lint\n"
+                f"      rendered sha {at_render[:12]}, linted sha {at_lint[:12]}.\n"
+                f"      The file checked is not the file this run produced."
+            )
+            continue
+        print(f"gate: artifact identity confirmed, sha {at_lint[:12]} "
+              f"unchanged from render to lint")
+        out, code = run_linter([path], "the rendered PDF")
+        if code != 0:
+            refusals += out
+        print(f"gate: linted {os.path.relpath(path, ROOT)}, "
+              f"{'refused' if code else 'clean'}")
 
     print()
     if refusals:
@@ -248,7 +289,7 @@ def main():
     ap.add_argument("--resume-data", help="tailored resume data to render and check")
     ap.add_argument("--resume-tex",
                     help="tailored .tex from scripts/cut_resume.py; linted as source, "
-                         "not rendered, because no TeX engine is installed")
+                         "then rendered with pdflatex and linted as a PDF")
     ap.add_argument("--outreach", help="outreach draft to lint, gitignored or not")
     ap.add_argument("--test-swap-with", help=argparse.SUPPRESS)  # control only
     args = ap.parse_args()

@@ -423,6 +423,50 @@ def check_markup_shorthands(root, cfg):
     return findings
 
 
+def check_tex_markup_shorthands(root, cfg):
+    """pdfTeX converts a double hyphen to an en dash and a triple to an em dash in
+    body text. Measured, see tests/characterize_tex.py.
+
+    This carries more weight than its Typst counterpart. Under Typst a resume bullet
+    arrived as a data value that was never parsed as markup, so it could not acquire
+    a dash at render time, and template-identity was what guaranteed that. The .tex
+    master holds final wording as markup, so every bullet travels this path.
+
+    Comments are stripped, because the marker comments delimiting entries and the
+    preamble's own notes are not typeset. The URL argument of \\href goes with them:
+    a link target is not body text, and the LinkedIn URLs in the master are full of
+    hyphens.
+    """
+    tm = cfg.get("tex_markup", {})
+    shorthands = tm.get("shorthands", [])
+    if not shorthands:
+        return []
+    targets = [os.path.join(root, rel) for rel in tm.get("files", [])]
+    for pattern in tm.get("globs", []):
+        targets += sorted(glob.glob(os.path.join(root, pattern)))
+    findings = []
+    for path in dict.fromkeys(targets):
+        if not os.path.exists(path):
+            continue
+        lines = read_lines(path)
+        allowed, _ = parse_pragmas(lines, path)
+        found = []
+        for i, line in enumerate(lines, 1):
+            code = re.sub(r"(?<!\\)%.*$", "", line)
+            code = re.sub(r"\\href\{[^}]*\}", " ", code)
+            for seq in shorthands:
+                start = 0
+                while (col := code.find(seq, start)) >= 0:
+                    found.append(Finding(
+                        "tex-markup-shorthand", path, i, col + 1,
+                        f'"{seq}" in .tex body text renders as a different '
+                        f"character; see tests/characterize_tex.py",
+                    ))
+                    start = col + len(seq)
+        findings += suppress(found, allowed)
+    return findings
+
+
 def check_citations(root, cfg):
     """Every manifest citation must still resolve to the text it quotes. Nineteen
     went stale in Phase 2 the moment collapsing the rules shifted line numbers, and
@@ -558,12 +602,18 @@ def check_rule_file_wiring(root, cfg):
 # --------------------------------------------------------------------------
 
 def _pipeline_pdfs(root, cfg):
+    """PDFs this repo produced, told apart from PDFs it was given by whether a
+    source of the same stem sits beside them. A .tex sibling counts alongside a
+    .yaml one: the resume source moved to .tex, and reading only .yaml would have
+    left every rendered resume unswept while looking like it covered them."""
     art = cfg.get("artifacts", {})
     pattern = art.get("resume_data_glob", "resumes/*.yaml").replace(".yaml", ".pdf")
+    sources = art.get("pdf_sibling_extensions", [".yaml", ".tex"])
     out = []
     for path in sorted(glob.glob(os.path.join(root, pattern))):
         if art.get("pdf_requires_sibling_data", True):
-            if not os.path.exists(os.path.splitext(path)[0] + ".yaml"):
+            stem = os.path.splitext(path)[0]
+            if not any(os.path.exists(stem + ext) for ext in sources):
                 continue                      # an input artifact, not our output
         out.append(path)
     return out
@@ -586,12 +636,21 @@ def check_pdf(path, cfg):
     findings = []
     for i, line in enumerate(text.splitlines(), 1):
         for j, ch in enumerate(line, 1):
+            # The PDF allowlist is consulted FIRST. Every entry on it that mattered
+            # named a codepoint that is also banned in source: the four curly quotes
+            # are banned so a pasted one fails, and allowed in rendered output
+            # because a renderer emitting them is correct typography. Testing banned
+            # first made all four entries dead, and the manifest advertised them as
+            # live. It went unnoticed because no rendered resume had contained an
+            # apostrophe until the .tex path started rendering.
+            if ch in allow:
+                continue
             if ch in banned:
                 findings.append(Finding(
                     "pdf-banned-codepoint", path, i, j,
                     f"U+{ord(ch):04X} {_name(ch)} in rendered output",
                 ))
-            elif ord(ch) > 127 and ch not in allow:
+            elif ord(ch) > 127:
                 findings.append(Finding(
                     "pdf-unknown-non-ascii", path, i, j,
                     f"U+{ord(ch):04X} {_name(ch)} in rendered output is not on the "
@@ -628,7 +687,7 @@ IMPLEMENTED = {
     "char-cap", "placeholder-marker", "not-ready-entry", "font-floor",
     "internal-only-tracked", "orphan-rule-file", "pdf-banned-codepoint",
     "pdf-unknown-non-ascii", "resume-one-page", "resume-page-fill",
-    "typst-markup-shorthand",
+    "typst-markup-shorthand", "tex-markup-shorthand",
     "stale-citation", "reframe-vocabulary",
 }
 
@@ -673,6 +732,7 @@ def lint(root, cfg, paths=None):
     findings += check_internal_only(root, cfg)
     findings += check_rule_file_wiring(root, cfg)
     findings += check_markup_shorthands(root, cfg)
+    findings += check_tex_markup_shorthands(root, cfg)
     findings += check_reframe_vocabulary(root, cfg)
     findings += check_citations(root, cfg)
     for pdf in _pipeline_pdfs(root, cfg):

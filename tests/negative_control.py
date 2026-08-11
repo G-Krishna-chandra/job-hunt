@@ -47,6 +47,10 @@ CONTROLS = {
     # line 3 is markup and fires; line 1 holds ---- and --root inside a comment
     # and must not, which is what makes the comment stripping load bearing
     "typst-markup-shorthand": [(["--root", f"{FIX}/markup_shorthand"], 3)],
+    # line 3 is body text and fires; line 1 holds ---- and --root inside a TeX
+    # comment and line 2 holds a double hyphen inside an href URL, and neither must
+    # fire, which is what makes the comment and URL stripping load bearing
+    "tex-markup-shorthand": [(["--root", f"{FIX}/tex_markup"], 3)],
     "stale-citation":       [(["--root", f"{FIX}/stale_citation"], 9)],
     # line 2 reorders the master's words and must pass; line 3 adds Kubernetes,
     # which the Dynamo posting asks for and which the user has never used
@@ -283,6 +287,52 @@ def check_extractor_refusals(master_pdf):
     return head + "\n" + "\n".join(lines)
 
 
+def check_pdf_allowlist_live(cfg, master_pdf):
+    """A codepoint that is banned in source and allowlisted in rendered output must
+    pass the PDF check.
+
+    All four entries that mattered were dead. check_pdf tested the ban before the
+    allowlist, so the four curly quotes could never reach it, while the generated
+    manifest listed them as active allowlist entries. Nothing caught it because no
+    rendered artifact had held one: Typst does not smartquote text arriving as a
+    data value, which is the Phase 3 finding, so an apostrophe in a bullet stayed
+    ASCII all the way to the PDF. Under pdfTeX the bullet IS markup and the same
+    apostrophe renders as U+2019, which is how it surfaced.
+    """
+    import lint_writing
+    import pdf_text
+    if master_pdf is None:
+        return "SKIP (pdflatex not installed)"
+    banned = {chr(int(cp, 16)) for cp in cfg.get("codepoints", {}).get("banned", [])}
+    allowed = {chr(int(e["cp"], 16))
+               for e in cfg.get("codepoints", {}).get("pdf_allow", [])}
+    both = banned & allowed
+    if not both:
+        return "SKIP (no codepoint is both banned in source and allowed in a PDF)"
+    text = pdf_text.extract_text(master_pdf)
+    present = sorted(both & set(text))
+    if not present:
+        names = ", ".join(f"U+{ord(c):04X}" for c in sorted(both))
+        return (f"FAIL (the rendered master holds none of {names}, so this control "
+                f"asserts nothing; it needs an artifact that exercises the allowlist)")
+    findings = lint_writing.check_pdf(master_pdf, cfg)
+    wrong = [f for f in findings
+             if f.rule == "pdf-banned-codepoint"
+             and any(f"U+{ord(c):04X}" in f.message for c in present)]
+    shown = ", ".join(f"U+{ord(c):04X}" for c in present)
+    if wrong:
+        return (f"FAIL ({shown} present in rendered output and reported banned "
+                f"anyway, so the PDF allowlist is not consulted)")
+    # And the ban must still bite for a codepoint that is NOT allowlisted.
+    dash = os.path.join(FIX, "pdf", "dash.pdf")
+    still = [f for f in lint_writing.check_pdf(dash, cfg)
+             if f.rule == "pdf-banned-codepoint"] if os.path.exists(dash) else []
+    if not still:
+        return "FAIL (nothing is banned in rendered output any more, the fix went too far)"
+    return (f"PASS ({shown} allowed in rendered output, and the en dash in dash.pdf "
+            f"is still refused)")
+
+
 def check_extractor_against_poppler(cfg, master_pdf=None):
     """Cross validate the stdlib extractor across the whole fixture corpus."""
     import shutil
@@ -387,6 +437,7 @@ def main():
     print()
     for label, result in (
         ("pdf extractor refusals:   ", check_extractor_refusals(master_pdf)),
+        ("pdf allowlist is live:    ", check_pdf_allowlist_live(cfg, master_pdf)),
         ("pdf extractor cross check:", check_extractor_against_poppler(cfg, master_pdf)),
         ("ligature regression guard:", check_no_ligatures()),
         ("negative result guard:    ", check_negative_results()),

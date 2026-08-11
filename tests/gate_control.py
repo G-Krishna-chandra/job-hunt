@@ -29,6 +29,9 @@ RESUME = "resumes/_gate_control.yaml"
 # one failed restore away from destroying a draft holding real contacts, and it made
 # the ignored path control depend on a file no control had created.
 OUTREACH = "outreach/_gate_control.md"
+# A real tailored cut, because the .tex path's whole claim is that what the user
+# sends is what was checked. Cutting a fresh one per run would test the cutter.
+TEX = "resumes/NVIDIA_Dynamo_SWE_Intern.tex"
 EN_DASH, EM_DASH = "\u2013", "\u2014"
 # Assembled so this file carries no live pragma of its own.
 PRAGMA = "writing-" + "lint:"
@@ -135,6 +138,25 @@ def main():
             1)
         open(p, "w", encoding="utf-8").write(s)
         results.append(expect("rendered refusal", run_gate(), "pdf-banned-codepoint"))
+
+    # 3b. the .tex path renders and its PDF is checked. tex-pdf-unchecked recorded
+    #     that it did not, for as long as no engine was installed. A source pragma
+    #     suppresses the .tex finding, so the check on the rendered PDF is the only
+    #     thing that can catch the shorthand pdfTeX turns into an en dash.
+    with Saved(TEX):
+        p = os.path.join(ROOT, TEX)
+        s = open(p, encoding="utf-8").read().replace(
+            "\\item Built a from-scratch GGUF",
+            f"\\item Built a from-scratch -- GGUF   % {PRAGMA} "
+            f'allow=tex-markup-shorthand reason="control: the PDF check is the backstop"',
+            1)
+        open(p, "w", encoding="utf-8").write(s)
+        results.append(expect("tex rendered refusal", run_gate(["--resume-tex", TEX]),
+                              "pdf-banned-codepoint"))
+
+    # 3c. and the clean .tex must pass, or the refusal above proves nothing
+    results.append(expect("tex clean run", run_gate(["--resume-tex", TEX]),
+                          "GATE: PASSED", want_refusal=False))
 
     # 4. stale artifact: a previous run's PDF substituted between render and lint
     stale = os.path.join(ROOT, "tests", "fixtures", "pdf", "twopage.pdf")

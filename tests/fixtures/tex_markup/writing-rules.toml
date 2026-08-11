@@ -1,0 +1,6 @@
+[meta]
+updated = "2026-08-12"
+
+[tex_markup]
+files = ["resume.tex"]
+shorthands = ["--"]
