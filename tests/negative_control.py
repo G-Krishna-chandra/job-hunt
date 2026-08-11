@@ -14,6 +14,7 @@ names itself, so adding a rule without proving it can fail is not possible.
 Exit codes: 0 all controls passed, 1 a control failed, 2 the runner itself failed.
 """
 import os
+import re
 import subprocess
 import sys
 
@@ -170,7 +171,119 @@ def check_negative_results():
     return "PASS (-> and != stay ASCII, 1st stays 1st, no arrows or multiplication sign)"
 
 
-def check_extractor_against_poppler(cfg):
+def render_master_pdf():
+    """Compile templates/master-resume.tex once, for the checks that need a PDF from
+    the engine that actually renders resumes. Returns None if pdflatex is absent."""
+    import shutil
+    if not shutil.which("pdflatex"):
+        return None
+    out_dir = os.path.join(FIX, "tex")
+    os.makedirs(out_dir, exist_ok=True)
+    master = os.path.join(ROOT, "templates", "master-resume.tex")
+    proc = subprocess.run(
+        ["pdflatex", "-interaction=nonstopmode", "-halt-on-error",
+         "-output-directory", out_dir, master],
+        capture_output=True, text=True)
+    pdf = os.path.join(out_dir, "master-resume.pdf")
+    if proc.returncode != 0 or not os.path.exists(pdf):
+        raise RuntimeError(f"master-resume.tex did not compile:\n{proc.stdout[-1200:]}")
+    return pdf
+
+
+def _repack_object_stream(data, old, new):
+    """Rewrite bytes inside the compressed object stream and repack it.
+
+    Same length in and out, so every offset in the stream's own header stays valid
+    and the only thing that changes is the byte the control means to change.
+    """
+    import zlib
+    if len(old) != len(new):
+        raise RuntimeError("object stream patch must preserve length")
+    m = re.search(rb"(\d+)\s+0\s+obj\b((?:(?!\bendobj\b).)*?/Type\s*/ObjStm.*?)\bendobj",
+                  data, re.S)
+    if not m:
+        raise RuntimeError("no object stream to patch")
+    body = m.group(2)
+    sm = re.search(rb"stream\r?\n(.*?)\r?\nendstream", body, re.S)
+    raw = zlib.decompress(sm.group(1))
+    if old not in raw:
+        raise RuntimeError(f"{old!r} is not in the object stream")
+    packed = zlib.compress(raw.replace(old, new))
+    head = body[: sm.start()]
+    lm = re.search(rb"/Length\s+(\d+)(\s*)", head)
+    width = len(lm.group(1)) + len(lm.group(2))
+    head = head[: lm.start(1)] + str(len(packed)).encode().ljust(width) + head[lm.end(2):]
+    return data[: m.start(2)] + head + b"stream\n" + packed + b"\nendstream\n" + data[m.end(2):]
+
+
+def check_extractor_refusals(master_pdf):
+    """Every refusal in scripts/pdf_text.py demonstrated capable of firing.
+
+    Each case mutates a real rendered PDF, the same technique the truncation control
+    uses, because a hand built PDF would prove the reader rejects a file no engine
+    produces. The first case is the one that was live: while the page tree sat in an
+    object stream this reader could not open, page_count answered zero for every
+    pdfTeX PDF, and zero passes a one page limit silently.
+    """
+    import pdf_text
+    if master_pdf is None:
+        return "SKIP (pdflatex not installed)"
+    data = open(master_pdf, "rb").read()
+    work = os.path.join(FIX, "tex")
+    cases = [
+        ("page objects invisible", "page_count",
+         lambda d: _repack_object_stream(d, b"/Type /Page\n", b"/Type /Pgae\n"),
+         "no page objects found"),
+        ("page tree disagrees with the scan", "page_count",
+         lambda d: _repack_object_stream(d, b"/Pages 21 0 R", b"/Pages 91 0 R"),
+         "cannot be trusted"),
+        ("stream shorter than its /Length", "extract_text",
+         lambda d: d.replace(b"/Length 3007", b"/Length 3008", 1),
+         "bytes were read"),
+        ("stream never closes", "extract_text",
+         lambda d: d.replace(b"endstream", b"endstreaX", 1),
+         "truncated"),
+        ("object stream miscounts itself", "extract_text",
+         lambda d: d.replace(b"/N 49", b"/N 48", 1),
+         "pairs"),
+    ]
+    lines, failed = [], 0
+    for label, fname, mutate, want in cases:
+        path = os.path.join(work, "refusal.pdf")
+        try:
+            with open(path, "wb") as f:
+                f.write(mutate(data))
+        except RuntimeError as e:
+            lines.append(f"      FAIL {label:<34} could not build the case: {e}")
+            failed += 1
+            continue
+        try:
+            got = getattr(pdf_text, fname)(path)
+            lines.append(f"      FAIL {label:<34} {fname} returned {got!r} instead of refusing")
+            failed += 1
+        except pdf_text.PdfTextError as e:
+            if want in str(e):
+                lines.append(f"      ok   {label:<34} {fname} refused: {want}")
+            else:
+                lines.append(f"      FAIL {label:<34} refused for the wrong reason: {e}")
+                failed += 1
+    os.path.exists(os.path.join(work, "refusal.pdf")) and os.remove(
+        os.path.join(work, "refusal.pdf"))
+    # The mutations must not be the only thing that fails: the unmutated render has
+    # to pass every one of them, or the cases prove nothing about the mutation.
+    try:
+        pages = pdf_text.page_count(master_pdf)
+        pdf_text.page_fill(master_pdf)
+        pdf_text.extract_text(master_pdf)
+        lines.append(f"      ok   {'unmutated render reads clean':<34} {pages} page(s)")
+    except pdf_text.PdfTextError as e:
+        lines.append(f"      FAIL {'unmutated render reads clean':<34} {e}")
+        failed += 1
+    head = "PASS" if not failed else f"FAILED ({failed})"
+    return head + "\n" + "\n".join(lines)
+
+
+def check_extractor_against_poppler(cfg, master_pdf=None):
     """Cross validate the stdlib extractor across the whole fixture corpus."""
     import shutil
     if not shutil.which("pdftotext"):
@@ -180,6 +293,10 @@ def check_extractor_against_poppler(cfg):
     pdfs += [os.path.join(FIX, "typst", f"characterize_{n}.pdf")
              for n in ("markup", "content")]
     pdfs += [os.path.join(ROOT, "resumes", "RESPEC_Data_Science_Intern.pdf")]
+    # The pdfTeX render is the case the object stream reader exists for. Without it
+    # in this corpus, the whole ObjStm path would be exercised by nothing.
+    if master_pdf:
+        pdfs.append(master_pdf)
     lines, failed = [], 0
     for pdf in pdfs:
         if not os.path.exists(pdf):
@@ -208,6 +325,7 @@ def main():
         cfg = lint_writing.load_config(ROOT)
         enforced = lint_writing.enforced_rule_ids(cfg)
         build_pdf_fixtures()
+        master_pdf = render_master_pdf()
     except Exception as e:                                  # noqa: BLE001
         print(f"negative control could not start: {e}", file=sys.stderr)
         return 2
@@ -261,9 +379,20 @@ def main():
         else:
             print(f"    {name:<44} PASSED  exit=0")
 
-    print(f"\n  pdf extractor cross check: {check_extractor_against_poppler(cfg)}")
-    print(f"  ligature regression guard: {check_no_ligatures()}")
-    print(f"  negative result guard:     {check_negative_results()}")
+    # These four report a verdict in their first word. It was printed and nothing
+    # read it, so a FAILED cross check still exited 0, which is the same shape of
+    # defect as a linter whose checks never ran reporting success.
+    print()
+    for label, result in (
+        ("pdf extractor refusals:   ", check_extractor_refusals(master_pdf)),
+        ("pdf extractor cross check:", check_extractor_against_poppler(cfg, master_pdf)),
+        ("ligature regression guard:", check_no_ligatures()),
+        ("negative result guard:    ", check_negative_results()),
+    ):
+        print(f"  {label} {result}")
+        verdict = result.split("\n")[0].split()[0]
+        if verdict not in ("PASS", "SKIP"):
+            failures.append(f"{label.strip(':')} {verdict}")
 
     never = sorted(set(enforced) - fired)
     if never:

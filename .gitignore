@@ -24,3 +24,6 @@ tests/fixtures/typst/*.pdf
 
 # gate bookkeeping
 .apply-snapshot.json
+
+# pdflatex build artifacts, rebuilt by tests/negative_control.py
+tests/fixtures/tex/
