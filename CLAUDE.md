@@ -47,7 +47,17 @@ Read the JD. Output:
 - the team/product and, if findable, who the work reports to (for personalization).
 
 ### 2. Select content
-From content/portfolio.yaml, pull:
+The resume source is templates/master-resume.tex. It holds every entry at final
+wording, two pages by design, each entry delimited by `%% ENTRY: <id>` and
+`%% END ENTRY: <id>`. Tailoring is choosing which ids to keep and deleting the rest
+with scripts/cut_resume.py. Never edit an entry's wording to make it fit; cut a
+whole entry instead. `scripts/cut_resume.py --list` shows the ids.
+
+content/portfolio.yaml is no longer a resume source. It stays as the tagged content
+library behind selection, outreach, and the gap check, and its per-tag bullets are
+the reasoning aid for which .tex entries to keep. Do not render from it.
+
+For selection reasoning, from content/portfolio.yaml pull:
 - Experience: choose the per-tag bullet framing that matches the primary tag.
 - Projects: the 2-3 highest-`signal` items whose tags match primary, then
   secondary. Prefer depth over breadth. Use the matching per-tag bullets.
@@ -108,13 +118,17 @@ project for each on his own time, ahead of need. That keeps portfolio.yaml cover
 everything, makes every timeline honest, and means the on-demand build is a rare
 fallback rather than the default.
 
-### 4. Render the resume
-Write the selected subset to `resumes/<Company>_<Role>.yaml` (schema:
-resumes/EXAMPLE.yaml), then:
-    python scripts/build_resume.py --data resumes/<Company>_<Role>.yaml \
-        --out resumes/<Company>_<Role>.pdf
-Keep it to one page. If it overflows, cut the weakest bullet, don't shrink font
-below 10pt.
+### 4. Cut the resume
+    .venv/bin/python scripts/cut_resume.py --keep <id,id,id> \
+        --out resumes/<Company>_<Role>.tex
+
+Then STOP. There is no TeX engine on this machine, so nothing here renders the .tex
+and none of the PDF checks apply to it. the user compiles in Overleaf under pdfLaTeX
+and checks the page count himself. Hand him the .tex, the ids kept, and the ids cut
+with a reason for each cut. Say plainly that the page count is unverified.
+
+Keep it to one page by cutting entries, not by editing wording and not by shrinking
+type. If it still overflows, say which entry you would cut next and why.
 
 ### 5. Draft outreach (see outreach/playbook.md)
 - Pick 2-3 targets. Prefer engineers on the team or a plausible future manager over

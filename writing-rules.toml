@@ -20,7 +20,7 @@ manifest = "WRITING-RULES.md"
 # What gets scanned
 # ---------------------------------------------------------------------------
 [scan]
-extensions = [".md", ".typ", ".yaml", ".yml", ".json", ".py", ".txt", ".csv", ".toml"]
+extensions = [".md", ".typ", ".tex", ".yaml", ".yml", ".json", ".py", ".txt", ".csv", ".toml"]
 extra_files = [".gitignore"]
 exclude_dirs = [".git", ".venv", "node_modules", "__pycache__", ".pytest_cache"]
 
@@ -57,6 +57,18 @@ reason = """BULLET, emitted by Typst's list marker in templates/resume.typ. Cann
 appear in source, so it is allowed in rendered output only. U+00D7 is deliberately \
 NOT pre-allowed: it appears in the input resume PDF, which the pipeline does not \
 produce, so its appearance in pipeline output would be a decision to make then."""
+
+[[codepoints.source_allow]]
+cp = "00D7"
+dated = "2026-08-11"
+reason = """MULTIPLICATION SIGN, deliberate in final resume copy (2x faster, 2.4x \
+aggregate) in templates/master-resume.tex, and present in the previous resume PDF. \
+the user ruled it stays rather than being rewritten to the letter x."""
+
+[[codepoints.pdf_allow]]
+cp = "00D7"
+dated = "2026-08-11"
+reason = "MULTIPLICATION SIGN, as the source allowlist entry. Reaches the PDF from final copy."
 
 [[codepoints.pdf_allow]]
 cp = "2018"
@@ -166,6 +178,11 @@ max_pages = 1
 [[artifacts.registry]]
 pattern = "resumes/*.yaml"
 kind = "tailored resume data"
+scope = "source"
+
+[[artifacts.registry]]
+pattern = "resumes/*.tex"
+kind = "tailored resume, cut from templates/master-resume.tex"
 scope = "source"
 
 [[artifacts.registry]]
@@ -281,7 +298,7 @@ id = "placeholder-marker"
 status = "enforced"
 title = "No CONFIRM or unresolved marker survives into a generated artifact"
 sources = [
-  { file = "CLAUDE.md", line = 56, quote = "come first. Drop anything unused and anything st" },
+  { file = "CLAUDE.md", line = 66, quote = "come first. Drop anything unused and anything st" },
 ]
 note = "The trailing question mark form of this rule is checked in resume data YAML only, not in prose, where question marks are ordinary."
 
@@ -299,7 +316,7 @@ id = "resume-one-page"
 status = "enforced"
 title = "A rendered resume is one page"
 sources = [
-  { file = "CLAUDE.md", line = 116, quote = "Keep it to one page. If it overflows, cut the we" },
+  { file = "CLAUDE.md", line = 130, quote = "Keep it to one page by cutting entries" },
   { file = ".claude/commands/apply.md", line = 30, quote = "the PDF. Confirm it's one page." },
 ]
 
@@ -308,7 +325,8 @@ id = "font-floor"
 status = "enforced"
 title = "Body text is at least 10pt, sub floor accents named here only"
 sources = [
-  { file = "CLAUDE.md", line = 117, quote = "below 10pt." },
+  { file = "templates/resume.typ", line = 14, quote = "size: 10pt" },
+  { note = "the floor itself now lives in [font] floor_pt in this file; the CLAUDE.md prose was removed when the resume source moved to .tex" },
 ]
 
 [[rules]]
@@ -411,6 +429,35 @@ extractor's conservatism is load bearing. If authority for the PDF check ever mo
 poppler, this stops being detected and nothing would announce that."""
 
 [[rules]]
+id = "tex-pdf-unchecked"
+status = "declared"
+title = "The PDF rendered from the .tex path is not checked by this repo"
+sources = [
+  { note = "no TeX engine on this machine; recorded 2026-08-11" },
+]
+reason = """The loop now emits a tailored .tex and stops. There is no pdflatex, xelatex, \
+lualatex, tectonic, or TeX Live install here, so nothing renders it and none of the PDF \
+checks run against it. Specifically NOT applied to the .tex path: pdf-banned-codepoint, \
+pdf-unknown-non-ascii, resume-one-page, and placeholder-marker on rendered output. Those \
+four remain enforced for the Typst path, which still renders. the user compiles the .tex in \
+Overleaf under pdfLaTeX and checks the page count by hand. This entry exists so the gap is \
+visible rather than implied; installing BasicTeX closes it and the checks apply unchanged."""
+
+[[rules]]
+id = "tex-markup-shorthand"
+status = "declared"
+title = "No transformable shorthand in .tex body text"
+sources = [
+  { note = "expected by analogy with the measured Typst behaviour; not measured" },
+]
+reason = """TeX is expected to convert -- to an en dash and --- to an em dash in body \
+text, the same class of transform measured for Typst in Phase 3. Expected is not measured, \
+and measuring needs an engine this machine does not have, so the rule is not enforced on an \
+unconfirmed premise. templates/master-resume.tex contains zero occurrences today, checked \
+with comments stripped, so adopting it later starts from a clean file. The fixture and the \
+.typ scoped implementation it would copy already exist."""
+
+[[rules]]
 id = "not-x-its-y"
 status = "declared"
 title = "No \"it's not X, it's Y\" constructions"
@@ -497,7 +544,7 @@ id = "followup-window"
 status = "declared"
 title = "Set a follow-up date 5 to 7 days out"
 sources = [
-  { file = "CLAUDE.md", line = 129, quote = "Append a row to jobs/tracker.csv with every fiel" },
+  { file = "CLAUDE.md", line = 143, quote = "Append a row to jobs/tracker.csv with every fiel" },
 ]
 reason = """Nothing in the repo records a send date, so the gap in jobs/tracker.csv is \
 measured from the date a row was added rather than from a send. Enforcing it would mean \
@@ -517,7 +564,7 @@ id = "no-auto-send"
 status = "declared"
 title = "Never auto-submit an application or auto-send an email"
 sources = [
-  { file = "CLAUDE.md", line = 132, quote = "Automate everything up to the moment of submissi" },
+  { file = "CLAUDE.md", line = 146, quote = "Automate everything up to the moment of submissi" },
   { file = ".claude/commands/apply.md", line = 52, quote = "Do NOT submit the application or send anything." },
 ]
 reason = "A property of operator behaviour, not of file contents."
@@ -527,6 +574,6 @@ id = "honest-commits"
 status = "declared"
 title = "Never fake or backdate commit history"
 sources = [
-  { file = "CLAUDE.md", line = 96, quote = "backdate commit history; the honest fix for the" },
+  { file = "CLAUDE.md", line = 106, quote = "backdate commit history; the honest fix for the" },
 ]
 reason = "A property of how commits are made, not of file contents."

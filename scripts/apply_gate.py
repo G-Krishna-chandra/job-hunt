@@ -167,6 +167,20 @@ def gate(args):
         print(f"gate: linted {len(sources)} generated source file(s), "
               f"{'refused' if code else 'clean'}")
 
+    # 1b. the .tex path stops at source. Say what is therefore unchecked, every run.
+    if args.resume_tex:
+        out, code = run_linter([os.path.abspath(args.resume_tex)], "the tailored .tex")
+        if code != 0:
+            refusals += out
+        print(f"gate: linted {os.path.relpath(args.resume_tex, ROOT)}, "
+              f"{'refused' if code else 'clean'}")
+        print("gate: NOT CHECKED on this path, because no TeX engine is installed:")
+        for rule in ("pdf-banned-codepoint", "pdf-unknown-non-ascii",
+                     "resume-one-page", "placeholder-marker on rendered output"):
+            print(f"        {rule}")
+        print("      Compile in Overleaf under pdfLaTeX and check the page count by "
+              "hand.\n      See tex-pdf-unchecked in WRITING-RULES.md.")
+
     # 2. the template must be the committed one before anything is rendered
     refusals += check_template_identity()
 
@@ -232,6 +246,9 @@ def main():
                     help="record repo state before generation")
     ap.add_argument("--run", action="store_true", help="gate what was generated")
     ap.add_argument("--resume-data", help="tailored resume data to render and check")
+    ap.add_argument("--resume-tex",
+                    help="tailored .tex from scripts/cut_resume.py; linted as source, "
+                         "not rendered, because no TeX engine is installed")
     ap.add_argument("--outreach", help="outreach draft to lint, gitignored or not")
     ap.add_argument("--test-swap-with", help=argparse.SUPPRESS)  # control only
     args = ap.parse_args()

@@ -2,7 +2,7 @@
 
 Generated from `writing-rules.toml` by `scripts/lint_writing.py --manifest`. Do not hand edit: hand maintaining this file would reintroduce the drift the config exists to remove.
 
-Config last updated 2026-08-10. 19 rules enforced, 14 declared and not enforced.
+Config last updated 2026-08-10. 19 rules enforced, 16 declared and not enforced.
 
 ## Enforced
 
@@ -15,10 +15,10 @@ Config last updated 2026-08-10. 19 rules enforced, 14 declared and not enforced.
 | `char-cap` | Blocks under a heading declaring a character cap must fit it | `lint_writing.py` | collapsed 2026-08-10 from outreach/playbook.md:46-47; caps are now declared per heading |
 | `banned-word` | No banned adjectives, listed once under Banned words below | `lint_writing.py` | collapsed 2026-08-10 from content/rite-internship.yaml:19 |
 | `pragma-missing-reason` | A writing-lint pragma must carry a reason | `lint_writing.py` | derived from the pragma design |
-| `placeholder-marker` | No CONFIRM or unresolved marker survives into a generated artifact | `lint_writing.py` | `CLAUDE.md:56` |
+| `placeholder-marker` | No CONFIRM or unresolved marker survives into a generated artifact | `lint_writing.py` | `CLAUDE.md:66` |
 | `not-ready-entry` | An entry flagged not ready must not render onto a resume | `lint_writing.py` | `content/portfolio.yaml:98`, `content/portfolio.yaml:108` |
-| `resume-one-page` | A rendered resume is one page | `lint_writing.py` | `CLAUDE.md:116`, `.claude/commands/apply.md:30` |
-| `font-floor` | Body text is at least 10pt, sub floor accents named here only | `lint_writing.py` | `CLAUDE.md:117` |
+| `resume-one-page` | A rendered resume is one page | `lint_writing.py` | `CLAUDE.md:130`, `.claude/commands/apply.md:30` |
+| `font-floor` | Body text is at least 10pt, sub floor accents named here only | `lint_writing.py` | `templates/resume.typ:14`, the floor itself now lives in [font] floor_pt in this file; the CLAUDE.md prose was removed when the resume source moved to .tex |
 | `internal-only-tracked` | No tracked file contains an internal_only key | `lint_writing.py` | `content/rite-internship.yaml:21` |
 | `orphan-rule-file` | A file declaring generation rules must be referenced from an entry point | `lint_writing.py` | derived from content/rite-internship.yaml being unreferenced |
 | `typst-markup-shorthand` | No transformable shorthand in .typ markup text | `lint_writing.py` | measured, not stated: tests/characterize_typst.py |
@@ -44,6 +44,8 @@ A rule stated and not checked should be visible as such rather than implied to b
 |---|---|---|---|
 | `outside-the-repo` | Any tool between a linted file and the recipient can reintroduce these characters | the boundary of what this repo can gate | Pasting an email body into a composer that applies autocorrect, an ATS that re-renders a resume, or a phone keyboard that substitutes an apostrophe, all sit outside anything here can check. The gate covers files in this repo and the PDFs it renders. It does not cover what happens after a file leaves. Naming that is the honest version of this manifest; implying full coverage is not. |
 | `nbsp-capability` | A deliberate non breaking space is unavailable in the template | consequence of banning U+00A0, recorded as a capability given up | Not merely a banned character. Typst writes a non breaking space as ~, which renders to U+00A0, so the template cannot hold one at all. That is the right default for a one page resume, where the places a non breaking space would help are few and the risk of an invisible banned character is constant. If you ever want one, this is the entry to argue with rather than a rule to work around. Related: poppler normalizes U+00A0 to a space while the stdlib extractor preserves it, so the stdlib extractor's conservatism is load bearing. If authority for the PDF check ever moves to poppler, this stops being detected and nothing would announce that. |
+| `tex-pdf-unchecked` | The PDF rendered from the .tex path is not checked by this repo | no TeX engine on this machine; recorded 2026-08-11 | The loop now emits a tailored .tex and stops. There is no pdflatex, xelatex, lualatex, tectonic, or TeX Live install here, so nothing renders it and none of the PDF checks run against it. Specifically NOT applied to the .tex path: pdf-banned-codepoint, pdf-unknown-non-ascii, resume-one-page, and placeholder-marker on rendered output. Those four remain enforced for the Typst path, which still renders. the user compiles the .tex in Overleaf under pdfLaTeX and checks the page count by hand. This entry exists so the gap is visible rather than implied; installing BasicTeX closes it and the checks apply unchanged. |
+| `tex-markup-shorthand` | No transformable shorthand in .tex body text | expected by analogy with the measured Typst behaviour; not measured | TeX is expected to convert -- to an en dash and --- to an em dash in body text, the same class of transform measured for Typst in Phase 3. Expected is not measured, and measuring needs an engine this machine does not have, so the rule is not enforced on an unconfirmed premise. templates/master-resume.tex contains zero occurrences today, checked with comments stripped, so adopting it later starts from a clean file. The fixture and the .typ scoped implementation it would copy already exist. |
 | `not-x-its-y` | No "it's not X, it's Y" constructions | `CLAUDE.md:20` | Needs to separate the rhetorical frame from ordinary negation. The probe regex written during Phase 1 returned zero hits on a repo known to contain ordinary negations, so it was both leaky and blind. |
 | `no-invented-metrics` | Never invent metrics | `CLAUDE.md:22`, `content/portfolio.yaml:16`, `content/rite-internship.yaml:11` | Cross checking numbers in a generated resume against source files collides with dates, phone digits, version numbers, and rewordings such as 4,000+ against 4000. |
 | `bullet-shape` | Every resume bullet: strong verb, what you built, a concrete result, one line | `CLAUDE.md:25` | "One line" has no character definition and "concrete result" is semantic. |
@@ -52,10 +54,10 @@ A rule stated and not checked should be visible as such rather than implied to b
 | `metric-conditions` | Never state a metric without its conditions | content/rite-internship.yaml generation_rules | Requires understanding whether a sentence carries the conditions, which is semantic. |
 | `do-not-claim` | Nothing from a do_not_claim block, including by implication | content/rite-internship.yaml generation_rules | Catching a claim made by implication is semantic. The blocks are enforced by being read, not by grep. |
 | `evaluated-not-used` | Say evaluated, not used, for keywords listed evaluated_only | content/rite-internship.yaml generation_rules | Requires knowing which sense a keyword carries in a sentence. |
-| `followup-window` | Set a follow-up date 5 to 7 days out | `CLAUDE.md:129` | Nothing in the repo records a send date, so the gap in jobs/tracker.csv is measured from the date a row was added rather than from a send. Enforcing it would mean inventing a field to satisfy a checker. Recording send dates is a product decision. |
+| `followup-window` | Set a follow-up date 5 to 7 days out | `CLAUDE.md:143` | Nothing in the repo records a send date, so the gap in jobs/tracker.csv is measured from the date a row was added rather than from a send. Enforcing it would mean inventing a field to satisfy a checker. Recording send dates is a product decision. |
 | `tone` | Concise, direct, declarative, active voice | `CLAUDE.md:21` | Not mechanically checkable. |
-| `no-auto-send` | Never auto-submit an application or auto-send an email | `CLAUDE.md:132`, `.claude/commands/apply.md:52` | A property of operator behaviour, not of file contents. |
-| `honest-commits` | Never fake or backdate commit history | `CLAUDE.md:96` | A property of how commits are made, not of file contents. |
+| `no-auto-send` | Never auto-submit an application or auto-send an email | `CLAUDE.md:146`, `.claude/commands/apply.md:52` | A property of operator behaviour, not of file contents. |
+| `honest-commits` | Never fake or backdate commit history | `CLAUDE.md:106` | A property of how commits are made, not of file contents. |
 
 ## Banned codepoints
 
@@ -86,7 +88,9 @@ Every entry carries a date and a reason. An allowlist is not grown to make a run
 | Scope | Codepoint | Name | Dated | Reason |
 |---|---|---|---|---|
 | source | U+00B7 | MIDDLE DOT | 2026-08-10 | MIDDLE DOT, deliberate separator in the outreach signature line. |
+| source | U+00D7 | MULTIPLICATION SIGN | 2026-08-11 | MULTIPLICATION SIGN, deliberate in final resume copy (2x faster, 2.4x aggregate) in templates/master-resume.tex, and present in the previous resume PDF. the user ruled it stays rather than being rewritten to the letter x. |
 | rendered PDF | U+2022 | BULLET | 2026-08-10 | BULLET, emitted by Typst's list marker in templates/resume.typ. Cannot appear in source, so it is allowed in rendered output only. U+00D7 is deliberately NOT pre-allowed: it appears in the input resume PDF, which the pipeline does not produce, so its appearance in pipeline output would be a decision to make then. |
+| rendered PDF | U+00D7 | MULTIPLICATION SIGN | 2026-08-11 | MULTIPLICATION SIGN, as the source allowlist entry. Reaches the PDF from final copy. |
 | rendered PDF | U+2018 | LEFT SINGLE QUOTATION MARK | 2026-08-10 | Renderer emitted. Typst smartquote converts a straight ASCII quote typed as markup into a curly one. Correct typography in a PDF, and not the tell we are chasing. Curly quotes stay banned in source, so the provenance split holds: the source gate catches pasted ones, the PDF gate tolerates rendered ones. |
 | rendered PDF | U+2019 | RIGHT SINGLE QUOTATION MARK | 2026-08-10 | Renderer emitted by smartquote, as U+2018. Also the rendered form of a typed apostrophe. |
 | rendered PDF | U+201C | LEFT DOUBLE QUOTATION MARK | 2026-08-10 | Renderer emitted by smartquote, as U+2018. |
