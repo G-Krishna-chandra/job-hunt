@@ -24,7 +24,11 @@ GATE = os.path.join(ROOT, "scripts", "apply_gate.py")
 # file's defects. RESPEC, the previous baseline, measures 81% fill and now fails
 # the floor, which would have made every refusal below unreadable.
 RESUME = "resumes/_gate_control.yaml"
-OUTREACH = "outreach/RESPEC.md"
+# Generated for the same reason as RESUME. This pointed at a real outreach draft and
+# overwrote it for the duration of every control, restoring it afterwards. That is
+# one failed restore away from destroying a draft holding real contacts, and it made
+# the ignored path control depend on a file no control had created.
+OUTREACH = "outreach/_gate_control.md"
 EN_DASH, EM_DASH = "\u2013", "\u2014"
 # Assembled so this file carries no live pragma of its own.
 PRAGMA = "writing-" + "lint:"
@@ -75,11 +79,24 @@ def expect(name, proc, want_token, want_refusal=True):
 
 
 def build_baseline():
-    """A resume data file that passes every rule, including the fill floor."""
+    """A resume data file and an outreach draft that pass every rule."""
     base = open(os.path.join(ROOT, "tests", "fixtures", "pdf", "clean.yaml"),
                 encoding="utf-8").read()
     with open(os.path.join(ROOT, RESUME), "w", encoding="utf-8") as f:
         f.write(base.replace("Clean Project", "Gate Control Baseline"))
+    with open(os.path.join(ROOT, OUTREACH), "w", encoding="utf-8") as f:
+        f.write(
+            "# Gate control outreach draft\n"
+            "\n"
+            "## Email\n"
+            "\n"
+            "Hi Meagan,\n"
+            "\n"
+            "I built an LLM inference compiler in C++17 and benchmarked it end to end.\n"
+            "Would you be open to a short conversation about the internship?\n"
+            "\n"
+            "the user\n"
+        )
 
 
 def main():
@@ -163,7 +180,7 @@ def main():
             capture_output=True, text=True, cwd=ROOT)
         results.append(expect("unregistered artifact", proc, "unregistered-artifact"))
 
-    for junk in (RESUME, RESUME.replace(".yaml", ".pdf")):
+    for junk in (RESUME, RESUME.replace(".yaml", ".pdf"), OUTREACH):
         p = os.path.join(ROOT, junk)
         if os.path.exists(p):
             os.remove(p)

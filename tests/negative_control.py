@@ -292,7 +292,9 @@ def check_extractor_against_poppler(cfg, master_pdf=None):
     pdfs = [os.path.join(FIX, "pdf", f"{n}.pdf") for n in PDF_FIXTURES]
     pdfs += [os.path.join(FIX, "typst", f"characterize_{n}.pdf")
              for n in ("markup", "content")]
-    pdfs += [os.path.join(ROOT, "resumes", "RESPEC_Data_Science_Intern.pdf")]
+    # The RESPEC render used to sit here as the one real resume in the corpus. It
+    # was deleted with the Typst path that produced it; the pdfTeX render below is
+    # the real resume now.
     # The pdfTeX render is the case the object stream reader exists for. Without it
     # in this corpus, the whole ObjStm path would be exercised by nothing.
     if master_pdf:
