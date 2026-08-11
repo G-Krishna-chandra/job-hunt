@@ -175,9 +175,30 @@ max_pages = 1
 # Pinned by SECTION rather than by a list of ids, so a job added to the master is
 # pinned the day it lands instead of the day someone remembers to list it.
 # ---------------------------------------------------------------------------
+# target_fill is CALIBRATED, measured 2026-08-12 against every one page cut of the
+# master. Read the number against its own scale, not as a percentage of the paper:
+# page_fill compares baselines, the numerator loses one ascender and the denominator
+# loses two, so a page with no room left measures about 101.5 rather than 100. The
+# .tex master's first page, which the document itself proves full by continuing onto
+# a second, measures 101.58. The Typst template's last one page render measures
+# 101.75, so the offset is in the formula and not in either template.
+#
+# The cut space separates cleanly. Of the 32 subsets of the master with Experience
+# pinned, 24 fit one page. Every cut where nothing further fits measures 93.39 to
+# 101.34. Every cut that still had room for an entry it did not take measures 58.29
+# to 93.00. Nothing lands between 93.00 and 93.39, so the floor sits in that gap.
+#
+# The previous 0.90 was a guess made before anyone had a number, and it was too low:
+# it passed two cuts that had room for another whole entry (93.00 and 91.14). It was
+# not, as suspected, a false positive against RESPEC. RESPEC measured 80.98 on a
+# scale topping out near 101.7, which is about a fifth of the page empty.
+#
+# The band is 0.39 wide and was measured on this master's seven entries. Adding an
+# entry, or reworking one enough to change its height, moves it. Re-run the
+# calibration then rather than nudging this number.
 [cut]
 pinned_sections = ["Experience"]
-target_fill = 0.90
+target_fill = 0.932
 
 # ---------------------------------------------------------------------------
 # ARTIFACT REGISTRY. /apply must produce nothing that is not listed here. A run
@@ -362,7 +383,7 @@ title = "The final page is filled to the floor, not merely within the ceiling"
 sources = [
   { note = "measured, not stated: resume-one-page was half the requirement. A ceiling with no floor catches overflow and is blind to a quarter-empty page." },
 ]
-note = "Floor is [cut] target_fill. Measured as the last baseline on the final page against the text block, inferring the block from the first baseline and equal top and bottom margins."
+note = "Floor is [cut] target_fill, calibrated against every one page cut of the master rather than guessed. Measured as the last baseline on the final page against the text block, inferring the block from the first baseline and equal top and bottom margins. The scale tops out near 101.5, not 100: see the comment on [cut]."
 
 [[rules]]
 id = "font-floor"

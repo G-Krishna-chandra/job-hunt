@@ -258,32 +258,40 @@ def main():
         f"rendered page so the fill measurement has something to measure here.\"\n"
         for i in range(start, start + n))
 
+    # Every count below is sized against [cut] target_fill, because a fixture that
+    # holds one violation must not trip the fill floor as its second. They were
+    # resized on 2026-08-12 when the floor was calibrated from 0.90 to 0.932; each
+    # measured value here was read off the rendered fixture, not estimated.
+    # One bullet is worth about 3.13 points of fill in this template.
+    #
+    # 26 bullets measures 93.79% and 27 measures 96.9%, so 27 clears the floor with
+    # room for the floor to move again before this needs another look.
     write("pdf/dash.yaml", base + (
         "  - name: Dash Project\n"
         "    bullets:\n"
         f"      - \"Ran the sweep Tue{EN_DASH}Thu and reported the result.\"\n"
-        + filler(24, 2)
+        + filler(26, 2)
     ))
     write("pdf/unknown.yaml", base + (
         "  - name: Unknown Project\n"
         "    bullets:\n"
         f"      - \"Worked at a caf{E_ACUTE} on the pipeline and shipped it.\"\n"
-        + filler(24, 2)
+        + filler(26, 2)
     ))
     # Two pages AND a filled second page. The fixture must violate the page count
     # and nothing else, so it cannot be allowed to trip the fill floor as well.
-    # 56 bullets measures 85.2% on the final page, 58 measures 91.4%, 62 spills to
-    # a third page.
+    # 58 bullets measures 91.4% on the final page and now sits under the floor,
+    # 59 measures 94.5%, 60 measures 97.7%, 62 spills to a third page.
     write("pdf/twopage.yaml", base + (
         "  - name: Overflowing Project\n"
-        "    bullets:\n" + filler(58)
+        "    bullets:\n" + filler(60)
     ))
-    # 25 bullets measures 92.4% fill on one page; 24 measures 89.2% and would sit
-    # under the floor. The clean control has to pass every rule including the fill
+    # 25 bullets measures 92.4% and now sits under the floor; 26 measures 95.5% and
+    # 27 measures 98.6%. The clean control has to pass every rule including the fill
     # floor, or "clean" would only mean "clean of the rules that existed before".
     write("pdf/clean.yaml", base + (
         "  - name: Clean Project\n"
-        "    bullets:\n" + filler(25)
+        "    bullets:\n" + filler(27)
     ))
     write("pdf/underfill.yaml", base + (
         "  - name: Underfilled Project\n"
