@@ -28,8 +28,11 @@ result is brace and environment balanced. That is weaker than compiling, and it
 is not a substitute for it.
 """
 import argparse
+import difflib
 import os
 import re
+import shutil
+import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -82,6 +85,103 @@ def section_owns(blocks, sections, lines):
     return owns
 
 
+def load_cut_config():
+    try:
+        import tomllib
+    except ImportError:
+        return {}
+    path = os.path.join(ROOT, "writing-rules.toml")
+    if not os.path.exists(path):
+        return {}
+    with open(path, "rb") as f:
+        return tomllib.load(f).get("cut", {})
+
+
+def pinned_ids(lines, blocks, sections, cfg):
+    """Work experience is never cut. Pinned by section, so a job added to the master
+    is pinned the day it lands rather than the day someone remembers to list it."""
+    names = set(cfg.get("pinned_sections", []))
+    if not names:
+        return set()
+    owns = section_owns(blocks, sections, lines)
+    out = set()
+    for ln, title in sections:
+        if title.strip() in names:
+            out |= set(owns.get(ln, []))
+    return out
+
+
+def render_and_measure(lines, workdir):
+    """Compile a candidate cut and measure how full its last page is.
+
+    Needs a TeX engine. There is none on this machine, so --fit cannot run yet; it
+    is written against the interface it will use so that installing BasicTeX is the
+    only remaining step, not a rewrite.
+    """
+    engine = shutil.which("pdflatex")
+    if not engine:
+        raise SystemExit(
+            "--fit needs a TeX engine to measure what fits, and none is installed. "
+            "Install BasicTeX, then re-run. Until then pass --keep explicitly and "
+            "check the page yourself; see tex-pdf-unchecked in WRITING-RULES.md."
+        )
+    os.makedirs(workdir, exist_ok=True)
+    tex = os.path.join(workdir, "candidate.tex")
+    with open(tex, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    proc = subprocess.run([engine, "-interaction=nonstopmode", "-halt-on-error",
+                           "-output-directory", workdir, tex],
+                          capture_output=True, text=True)
+    pdf = os.path.join(workdir, "candidate.pdf")
+    if proc.returncode != 0 or not os.path.exists(pdf):
+        tail = "\n".join(proc.stdout.splitlines()[-15:])
+        raise SystemExit(f"candidate did not compile:\n{tail}")
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import pdf_text
+    return pdf_text.page_count(pdf), pdf_text.page_fill(pdf)
+
+
+def fit(lines, ranked, cfg, workdir):
+    """Largest set that fits, not the smallest set that is relevant.
+
+    Greedy by rank: start from the pinned entries, then add ranked entries in order
+    while the document still holds one page. Filtering by relevance alone produced a
+    page a quarter empty, which is a defect the one page ceiling could not see.
+    """
+    blocks, sections = parse(lines)
+    keep = set(pinned_ids(lines, blocks, sections, cfg))
+    pages, fill = render_and_measure(cut(lines, keep), workdir)
+    print(f"  pinned {sorted(keep)}: {pages} page(s), fill {fill * 100:.1f}%")
+    for bid in ranked:
+        if bid in keep or bid not in blocks:
+            continue
+        pages, fill = render_and_measure(cut(lines, keep | {bid}), workdir)
+        if pages > cfg.get("max_pages", 1):
+            print(f"  + {bid:<14} would spill to {pages} pages, stopping")
+            break
+        keep.add(bid)
+        print(f"  + {bid:<14} {pages} page(s), fill {fill * 100:.1f}%")
+    return keep
+
+
+def bullet_diff(master_lines, tailored_lines):
+    """Word level diff of every reframed bullet against its closest master original.
+
+    Reframing overrides the use-as-written note on approved bullets deliberately, so
+    the diff is how that decision stays visible instead of being discovered later.
+    """
+    grab = lambda ls: [l.strip() for l in ls if l.strip().startswith("\\item")]
+    master, tailored = grab(master_lines), grab(tailored_lines)
+    master_set = set(master)
+    out = []
+    for bullet in tailored:
+        if bullet in master_set:
+            continue
+        match = difflib.get_close_matches(bullet, master, n=1, cutoff=0.3)
+        out.append((bullet, match[0] if match else None))
+    return out
+
+
 def cut(lines, keep):
     blocks, sections = parse(lines)
     unknown = set(keep) - set(blocks)
@@ -125,6 +225,10 @@ def main():
     ap.add_argument("--keep", help="comma separated entry ids to keep")
     ap.add_argument("--out", help="write the tailored .tex here")
     ap.add_argument("--list", action="store_true", help="list entry ids")
+    ap.add_argument("--fit", action="store_true",
+                    help="greedy: add ranked entries while it still fits one page")
+    ap.add_argument("--rank", help="relevance order for --fit, comma separated")
+    ap.add_argument("--diff", help="word level diff of a tailored .tex against the master")
     ap.add_argument("--verify-each", action="store_true",
                     help="delete each block in turn and check the result is balanced")
     args = ap.parse_args()
@@ -156,9 +260,38 @@ def main():
               "document compiles; that needs a TeX engine.")
         return 1 if bad else 0
 
-    if not args.keep:
-        ap.error("pass --keep, --list, or --verify-each")
-    keep = {k.strip() for k in args.keep.split(",") if k.strip()}
+    if args.diff:
+        pairs = bullet_diff(lines, open(args.diff, encoding="utf-8").read().splitlines())
+        if not pairs:
+            print("no reframed bullets: every bullet is verbatim from the master")
+            return 0
+        print(f"{len(pairs)} reframed bullet(s), master original first:")
+        for new, old in pairs:
+            print()
+            if old is None:
+                print(f"  NEW, no close match in the master:\n    + {new}")
+                continue
+            print(f"    - {old}")
+            print(f"    + {new}")
+            diff = difflib.ndiff(old.split(), new.split())
+            changes = [d for d in diff if d[0] in "+-"]
+            print(f"    words: {' '.join(changes)}")
+        return 0
+
+    cutcfg = load_cut_config()
+    if args.fit:
+        ranked = [r.strip() for r in (args.rank or "").split(",") if r.strip()]
+        keep = fit(lines, ranked, cutcfg,
+                   os.path.join(ROOT, ".fit-work"))
+    elif args.keep:
+        keep = {k.strip() for k in args.keep.split(",") if k.strip()}
+    else:
+        ap.error("pass --keep, --fit, --list, --diff, or --verify-each")
+
+    forced = pinned_ids(lines, blocks, sections, cutcfg) - keep
+    if forced:
+        print(f"pinned by section, added back: {sorted(forced)}")
+        keep |= forced
     out = cut(lines, keep)
     if not balanced(out):
         raise SystemExit("cut produced an unbalanced document, refusing to write")

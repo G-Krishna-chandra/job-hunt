@@ -173,8 +173,12 @@ def check_text(path, cfg):
     banned = _chars(cfg, "banned")
     allow = _chars(cfg, "source_allow")
     words = cfg.get("words", {}).get("banned", [])
-    word_re = re.compile(r"\b(" + "|".join(re.escape(w) for w in words) + r")\b", re.I) \
-        if words else None
+    # Match inflections, not just the bare stem. A past tense slipped through this
+    # rule because the word boundary immediately after the stem never matched. None
+    # of the configured stems prefixes an unrelated English word, so a trailing
+    # [a-z]* is safe here and would not be on a longer or more general list.
+    word_re = re.compile(r"\b(" + "|".join(re.escape(w) for w in words) + r")[a-z]*\b",
+                         re.I) if words else None
 
     for i, line in enumerate(lines, 1):
         for j, ch in enumerate(line, 1):
@@ -460,6 +464,63 @@ def check_citations(root, cfg):
     return findings
 
 
+TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9+#._-]*|[0-9][0-9,.]*")
+
+
+def _tex_tokens(text):
+    """Body-text tokens from a .tex: comments, control sequences, and URLs removed."""
+    text = re.sub(r"(?<!\\)%.*$", "", text, flags=re.M)
+    text = re.sub(r"\\href\{[^}]*\}", " ", text)      # the URL, not the link label
+    text = re.sub(r"\\[A-Za-z@]+", " ", text)          # control sequences
+    return {t.lower().strip(".,") for t in TOKEN_RE.findall(text)}
+
+
+def check_reframe_vocabulary(root, cfg):
+    """A tailored resume may reorder, drop, and re-emphasise. It may not introduce.
+
+    Enforced as a vocabulary subset, which is the rule stated literally rather than
+    a guess at which tokens look like a technology. Anything in a tailored .tex that
+    appears in neither the master nor the content library is reported.
+
+    What it cannot catch, stated because a checker whose blind spots are unwritten
+    gets trusted past its range:
+      - a false claim assembled entirely from words already in the master, for
+        instance recombining existing nouns into a capability that never existed
+      - a true sentence reordered until it implies something untrue
+      - a figure moved from the project that earned it to one that did not, since
+        both numbers are already in the vocabulary
+      - a word that appears in the master inside a package name or a URL label and
+        is reused as prose
+    It catches exactly one thing: a token that was not there before.
+    """
+    rf = cfg.get("reframe", {})
+    sources = rf.get("vocabulary_sources", [])
+    pattern = rf.get("tailored_glob")
+    if not sources or not pattern:
+        return []
+    vocab = set()
+    for rel in sources:
+        path = os.path.join(root, rel)
+        if os.path.exists(path):
+            vocab |= _tex_tokens("\n".join(read_lines(path)))
+    findings = []
+    for path in sorted(glob.glob(os.path.join(root, pattern))):
+        lines = read_lines(path)
+        allowed, _ = parse_pragmas(lines, path)
+        found = []
+        for i, line in enumerate(lines, 1):
+            for tok in sorted(_tex_tokens(line) - vocab):
+                col = line.lower().find(tok)
+                found.append(Finding(
+                    "reframe-vocabulary", path, i, max(col, 0) + 1,
+                    f'"{tok}" appears in this tailored resume and in neither the '
+                    f"master nor the content library; a tailored file's vocabulary "
+                    f"is a subset of the master's, never a superset",
+                ))
+        findings += suppress(found, allowed)
+    return findings
+
+
 def check_rule_file_wiring(root, cfg):
     wiring = cfg.get("wiring", {})
     key = wiring.get("generation_rule_key")
@@ -536,6 +597,19 @@ def check_pdf(path, cfg):
                     f"U+{ord(ch):04X} {_name(ch)} in rendered output is not on the "
                     f"PDF allowlist",
                 ))
+    floor = cfg.get("cut", {}).get("target_fill")
+    if floor:
+        try:
+            fill = pdf_text.page_fill(path)
+        except pdf_text.PdfTextError as e:
+            raise LinterError(f"cannot measure fill on {path}: {e}")
+        if fill < floor:
+            findings.append(Finding(
+                "resume-page-fill", path, 1, 1,
+                f"final page is {fill * 100:.1f}% full against a {floor * 100:.0f}% "
+                f"floor; one page is a ceiling with no floor, and an underfilled "
+                f"page wastes the space a cut entry could occupy",
+            ))
     max_pages = cfg.get("artifacts", {}).get("max_pages")
     if max_pages and pages > max_pages:
         findings.append(Finding(
@@ -553,8 +627,9 @@ IMPLEMENTED = {
     "banned-codepoint", "unknown-non-ascii", "banned-word", "pragma-missing-reason",
     "char-cap", "placeholder-marker", "not-ready-entry", "font-floor",
     "internal-only-tracked", "orphan-rule-file", "pdf-banned-codepoint",
-    "pdf-unknown-non-ascii", "resume-one-page", "typst-markup-shorthand",
-    "stale-citation",
+    "pdf-unknown-non-ascii", "resume-one-page", "resume-page-fill",
+    "typst-markup-shorthand",
+    "stale-citation", "reframe-vocabulary",
 }
 
 
@@ -598,6 +673,7 @@ def lint(root, cfg, paths=None):
     findings += check_internal_only(root, cfg)
     findings += check_rule_file_wiring(root, cfg)
     findings += check_markup_shorthands(root, cfg)
+    findings += check_reframe_vocabulary(root, cfg)
     findings += check_citations(root, cfg)
     for pdf in _pipeline_pdfs(root, cfg):
         findings += check_pdf(pdf, cfg)
@@ -731,6 +807,9 @@ def main():
     ap.add_argument("--paths", nargs="+", help="lint these paths only, exclusions ignored")
     ap.add_argument("--manifest", action="store_true", help="regenerate the manifest")
     ap.add_argument("--quiet", action="store_true", help="findings only, no summary")
+    ap.add_argument("--respect-exclusions", action="store_true",
+                    help="apply scan.exclude_paths to --paths too; the pre-commit "
+                         "hook needs this, the generation gate must not have it")
     args = ap.parse_args()
 
     root = os.path.abspath(args.root)
@@ -743,7 +822,20 @@ def main():
                 f.write(render_manifest(cfg))
             print(f"wrote {os.path.relpath(out, ROOT)}")
             return 0
-        findings = lint(root, cfg, args.paths)
+        paths = args.paths
+        if paths and args.respect_exclusions:
+            kept = []
+            for p in paths:
+                rel = os.path.relpath(os.path.abspath(p), root)
+                if not _excluded(rel, cfg):
+                    kept.append(p)
+            paths = kept
+            if not paths:
+                if not args.quiet:
+                    print("clean: all given paths are excluded by config",
+                          file=sys.stderr)
+                return 0
+        findings = lint(root, cfg, paths)
     except LinterError as e:
         print(f"lint_writing: {e}", file=sys.stderr)
         return 2

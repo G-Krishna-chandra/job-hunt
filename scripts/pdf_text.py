@@ -15,7 +15,7 @@ text, because a silent partial extraction would let a banned character through.
 import re
 import zlib
 
-__all__ = ["extract_text", "page_count", "PdfTextError"]
+__all__ = ["extract_text", "page_count", "page_fill", "PdfTextError"]
 
 
 class PdfTextError(Exception):
@@ -281,6 +281,53 @@ def extract_text(path: str) -> str:
     if not pages:
         raise PdfTextError(f"{path}: no page objects found")
     return "\n".join(_page_text(objs, p) for p in pages)
+
+
+def page_fill(path: str) -> float:
+    """How far down the final page the last line of text reaches, as a fraction of
+    the text block.
+
+    "Keep it to one page" is a ceiling with no floor, so a checker built from it
+    catches overflow and is blind to a page that is a quarter empty. This measures
+    the other end.
+
+        fill = (first baseline on page 1 - last baseline on the final page)
+               / (first baseline - (page height - first baseline))
+
+    The denominator infers the text block from the first baseline by assuming the
+    top and bottom margins are equal, which both templates here satisfy. That
+    avoids hardcoding a margin per template and re-deriving it whenever one moves.
+    It reads slightly low, because a baseline sits below the block top by one
+    ascender; the same offset appears in the denominator, so the two partly cancel.
+    """
+    data = open(path, "rb").read()
+    objs = _objects(data)
+    pages = _pages(data, objs)
+    if not pages:
+        raise PdfTextError(f"{path}: no page objects found")
+    m = re.search(rb"/MediaBox\s*\[\s*[\d.\-]+\s+[\d.\-]+\s+[\d.\-]+\s+([\d.\-]+)", data)
+    if not m:
+        raise PdfTextError(f"{path}: no MediaBox, cannot measure fill")
+    page_h = float(m.group(1))
+
+    def baselines(page_dict):
+        cm = re.search(rb"/Contents\s*(\d+)\s+0\s+R", page_dict)
+        if not cm:
+            return []
+        content = objs.get(int(cm.group(1)), (b"", b""))[1] or b""
+        return [float(o.split()[5])
+                for o in re.findall(rb"((?:[-\d.]+\s+){6})cm", content)]
+
+    first_page = baselines(pages[0])
+    last_page = baselines(pages[-1])
+    if not first_page or not last_page:
+        raise PdfTextError(f"{path}: no positioned text, cannot measure fill")
+    top = max(first_page)
+    bottom_margin = page_h - top
+    block = top - bottom_margin
+    if block <= 0:
+        raise PdfTextError(f"{path}: degenerate text block, cannot measure fill")
+    return (top - min(last_page)) / block
 
 
 def page_count(path: str) -> int:

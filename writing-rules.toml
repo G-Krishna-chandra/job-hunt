@@ -170,6 +170,16 @@ not_ready_marker = "AWAITING WRITE-UP"
 max_pages = 1
 
 # ---------------------------------------------------------------------------
+# Cutting the master resume. Tailoring cuts projects, not jobs: real employment
+# outranks any project on relevance, and one job on a page reads thinner than two.
+# Pinned by SECTION rather than by a list of ids, so a job added to the master is
+# pinned the day it lands instead of the day someone remembers to list it.
+# ---------------------------------------------------------------------------
+[cut]
+pinned_sections = ["Experience"]
+target_fill = 0.90
+
+# ---------------------------------------------------------------------------
 # ARTIFACT REGISTRY. /apply must produce nothing that is not listed here. A run
 # that writes an unregistered path fails naming it, so a new artifact type added
 # later cannot be born ungated. Registering a path is a deliberate act that says
@@ -179,6 +189,22 @@ max_pages = 1
 pattern = "resumes/*.yaml"
 kind = "tailored resume data"
 scope = "source"
+
+# ---------------------------------------------------------------------------
+# Reframing. Bullets may be reordered, led with the fact the posting cares about,
+# and stripped of clauses that are dead weight for this reader. They may not gain
+# a fact, figure, technology, or capability. Enforced as a vocabulary subset,
+# which is that rule stated literally rather than a heuristic guess at which words
+# name a technology. Kubernetes is the case that motivated it: the Dynamo posting
+# asks for it and the user has never used it.
+# ---------------------------------------------------------------------------
+[reframe]
+tailored_glob = "resumes/*.tex"
+vocabulary_sources = [
+  "templates/master-resume.tex",
+  "content/portfolio.yaml",
+  "content/rite-internship.yaml",
+]
 
 [[artifacts.registry]]
 pattern = "resumes/*.tex"
@@ -319,6 +345,24 @@ sources = [
   { file = "CLAUDE.md", line = 130, quote = "Keep it to one page by cutting entries" },
   { file = ".claude/commands/apply.md", line = 30, quote = "the PDF. Confirm it's one page." },
 ]
+
+[[rules]]
+id = "reframe-vocabulary"
+status = "enforced"
+title = "A tailored resume's vocabulary is a subset of the master's"
+sources = [
+  { note = "reframing is permitted and bounded; enforce it rather than promise it" },
+]
+note = "Catches exactly one thing: a token that was not there before. It cannot catch a false claim assembled from words already present, a reordering that implies something untrue, or a figure moved from the project that earned it."
+
+[[rules]]
+id = "resume-page-fill"
+status = "enforced"
+title = "The final page is filled to the floor, not merely within the ceiling"
+sources = [
+  { note = "measured, not stated: resume-one-page was half the requirement. A ceiling with no floor catches overflow and is blind to a quarter-empty page." },
+]
+note = "Floor is [cut] target_fill. Measured as the last baseline on the final page against the text block, inferring the block from the first baseline and equal top and bottom margins."
 
 [[rules]]
 id = "font-floor"

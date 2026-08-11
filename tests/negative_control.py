@@ -42,10 +42,14 @@ CONTROLS = {
     "pdf-banned-codepoint": [(["--paths", f"{FIX}/pdf/dash.pdf"], None)],
     "pdf-unknown-non-ascii": [(["--paths", f"{FIX}/pdf/unknown.pdf"], None)],
     "resume-one-page":      [(["--paths", f"{FIX}/pdf/twopage.pdf"], 1)],
+    "resume-page-fill":     [(["--paths", f"{FIX}/pdf/underfill.pdf"], 1)],
     # line 3 is markup and fires; line 1 holds ---- and --root inside a comment
     # and must not, which is what makes the comment stripping load bearing
     "typst-markup-shorthand": [(["--root", f"{FIX}/markup_shorthand"], 3)],
     "stale-citation":       [(["--root", f"{FIX}/stale_citation"], 9)],
+    # line 2 reorders the master's words and must pass; line 3 adds Kubernetes,
+    # which the Dynamo posting asks for and which the user has never used
+    "reframe-vocabulary":   [(["--root", f"{FIX}/reframe"], 3)],
 }
 
 # Fixtures that must produce no findings at all.
@@ -55,7 +59,7 @@ CLEAN = [
     ["--paths", f"{FIX}/pdf/clean.pdf"],
 ]
 
-PDF_FIXTURES = ["dash", "unknown", "twopage", "clean"]
+PDF_FIXTURES = ["dash", "unknown", "twopage", "clean", "underfill"]
 
 
 def run_linter(argv):

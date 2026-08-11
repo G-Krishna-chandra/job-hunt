@@ -19,7 +19,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 PY = sys.executable
 GATE = os.path.join(ROOT, "scripts", "apply_gate.py")
-RESUME = "resumes/RESPEC_Data_Science_Intern.yaml"
+# The clean baseline is generated rather than borrowed from a real application:
+# a control that starts from whatever happens to be in resumes/ inherits that
+# file's defects. RESPEC, the previous baseline, measures 81% fill and now fails
+# the floor, which would have made every refusal below unreadable.
+RESUME = "resumes/_gate_control.yaml"
 OUTREACH = "outreach/RESPEC.md"
 EN_DASH, EM_DASH = "\u2013", "\u2014"
 # Assembled so this file carries no live pragma of its own.
@@ -70,7 +74,16 @@ def expect(name, proc, want_token, want_refusal=True):
     return ok
 
 
+def build_baseline():
+    """A resume data file that passes every rule, including the fill floor."""
+    base = open(os.path.join(ROOT, "tests", "fixtures", "pdf", "clean.yaml"),
+                encoding="utf-8").read()
+    with open(os.path.join(ROOT, RESUME), "w", encoding="utf-8") as f:
+        f.write(base.replace("Clean Project", "Gate Control Baseline"))
+
+
 def main():
+    build_baseline()
     results = []
     print("=" * 72)
     print("GATE CONTROL: each refusal demonstrated, then a clean run")
@@ -99,8 +112,8 @@ def main():
     with Saved(RESUME):
         p = os.path.join(ROOT, RESUME)
         s = open(p, encoding="utf-8").read().replace(
-            "  - org: Satven",
-            f"  - org: Satven {EN_DASH} Bengaluru   # {PRAGMA} "
+            "  school: Test University",
+            f"  school: Test University {EN_DASH} Main Campus   # {PRAGMA} "
             f'allow=banned-codepoint reason="control: the PDF check is the backstop"',
             1)
         open(p, "w", encoding="utf-8").write(s)
@@ -150,6 +163,10 @@ def main():
             capture_output=True, text=True, cwd=ROOT)
         results.append(expect("unregistered artifact", proc, "unregistered-artifact"))
 
+    for junk in (RESUME, RESUME.replace(".yaml", ".pdf")):
+        p = os.path.join(ROOT, junk)
+        if os.path.exists(p):
+            os.remove(p)
     subprocess.run([PY, GATE, "--snapshot"], capture_output=True, cwd=ROOT)
     print()
     if all(results):

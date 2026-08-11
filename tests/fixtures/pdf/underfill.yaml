@@ -1,0 +1,12 @@
+name: Test Candidate
+contact:
+  email: test@example.com
+education:
+  school: Test University
+  degree: BS Computer Science
+  grad: June 2028
+  location: Somewhere, CA
+projects:
+  - name: Underfilled Project
+    bullets:
+      - "One bullet, which leaves the page about six sevenths empty."

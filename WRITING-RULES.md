@@ -2,7 +2,7 @@
 
 Generated from `writing-rules.toml` by `scripts/lint_writing.py --manifest`. Do not hand edit: hand maintaining this file would reintroduce the drift the config exists to remove.
 
-Config last updated 2026-08-10. 19 rules enforced, 16 declared and not enforced.
+Config last updated 2026-08-10. 21 rules enforced, 16 declared and not enforced.
 
 ## Enforced
 
@@ -18,6 +18,8 @@ Config last updated 2026-08-10. 19 rules enforced, 16 declared and not enforced.
 | `placeholder-marker` | No CONFIRM or unresolved marker survives into a generated artifact | `lint_writing.py` | `CLAUDE.md:66` |
 | `not-ready-entry` | An entry flagged not ready must not render onto a resume | `lint_writing.py` | `content/portfolio.yaml:98`, `content/portfolio.yaml:108` |
 | `resume-one-page` | A rendered resume is one page | `lint_writing.py` | `CLAUDE.md:130`, `.claude/commands/apply.md:30` |
+| `reframe-vocabulary` | A tailored resume's vocabulary is a subset of the master's | `lint_writing.py` | reframing is permitted and bounded; enforce it rather than promise it |
+| `resume-page-fill` | The final page is filled to the floor, not merely within the ceiling | `lint_writing.py` | measured, not stated: resume-one-page was half the requirement. A ceiling with no floor catches overflow and is blind to a quarter-empty page. |
 | `font-floor` | Body text is at least 10pt, sub floor accents named here only | `lint_writing.py` | `templates/resume.typ:14`, the floor itself now lives in [font] floor_pt in this file; the CLAUDE.md prose was removed when the resume source moved to .tex |
 | `internal-only-tracked` | No tracked file contains an internal_only key | `lint_writing.py` | `content/rite-internship.yaml:21` |
 | `orphan-rule-file` | A file declaring generation rules must be referenced from an entry point | `lint_writing.py` | derived from content/rite-internship.yaml being unreferenced |
@@ -33,6 +35,8 @@ Config last updated 2026-08-10. 19 rules enforced, 16 declared and not enforced.
 - **`char-cap`**: The RESPEC notes measure 297 and 298 characters today. One of them was over the cap before it was fixed; the exact prior length is not recoverable from the current file and no figure for it is recorded here.
 - **`banned-word`**: Suppressible per line with a writing-lint pragma carrying a reason. The pragma covers its own line only.
 - **`placeholder-marker`**: The trailing question mark form of this rule is checked in resume data YAML only, not in prose, where question marks are ordinary.
+- **`reframe-vocabulary`**: Catches exactly one thing: a token that was not there before. It cannot catch a false claim assembled from words already present, a reordering that implies something untrue, or a figure moved from the project that earned it.
+- **`resume-page-fill`**: Floor is [cut] target_fill. Measured as the last baseline on the final page against the text block, inferring the block from the first baseline and equal top and bottom margins.
 - **`internal-only-tracked`**: Was classified unenforceable in Phase 1. Moving the data to gitignored sidecars turned it into a one line check. The rule was in the wrong shape, not beyond checking.
 - **`typst-markup-shorthand`**: Scoped to .typ files with comments stripped. A double hyphen in a YAML value is safe and is not flagged, because the content path does not transform it.
 

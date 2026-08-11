@@ -221,6 +221,26 @@ def main():
         "]\n"
     ))
 
+    # --- reframe-vocabulary: a technology the master never mentions -----------
+    write("reframe/writing-rules.toml", (
+        "[meta]\n"
+        'updated = "2026-08-11"\n'
+        "\n"
+        "[reframe]\n"
+        'tailored_glob = "resumes/*.tex"\n'
+        'vocabulary_sources = ["master.tex"]\n'
+    ))
+    write("reframe/master.tex", (
+        "% master vocabulary\n"
+        "\\item Built the serving stack in Rust and benchmarked continuous batching "
+        "on a cluster.\n"
+    ))
+    write("reframe/resumes/tailored.tex", (
+        "% line 2 reorders master words only, which reframing allows\n"
+        "\\item Benchmarked continuous batching in a Rust serving stack.\n"
+        "\\item Built the serving stack on Kubernetes.\n"
+    ))
+
     # --- PDF fixtures: source data, rendered by the negative control run ---
     base = (
         "name: Test Candidate\n"
@@ -233,29 +253,42 @@ def main():
         "  location: Somewhere, CA\n"
         "projects:\n"
     )
+    filler = lambda n, start=1: "".join(
+        f"      - \"Bullet {i} carries enough words to occupy a full line of the "
+        f"rendered page so the fill measurement has something to measure here.\"\n"
+        for i in range(start, start + n))
+
     write("pdf/dash.yaml", base + (
         "  - name: Dash Project\n"
         "    bullets:\n"
         f"      - \"Ran the sweep Tue{EN_DASH}Thu and reported the result.\"\n"
+        + filler(24, 2)
     ))
     write("pdf/unknown.yaml", base + (
         "  - name: Unknown Project\n"
         "    bullets:\n"
         f"      - \"Worked at a caf{E_ACUTE} on the pipeline and shipped it.\"\n"
+        + filler(24, 2)
     ))
-    long_bullets = "".join(
-        f"      - \"Bullet number {i} exists only to push this resume onto a second "
-        f"page so the one page check has something to catch when it runs.\"\n"
-        for i in range(1, 46)
-    )
+    # Two pages AND a filled second page. The fixture must violate the page count
+    # and nothing else, so it cannot be allowed to trip the fill floor as well.
+    # 56 bullets measures 85.2% on the final page, 58 measures 91.4%, 62 spills to
+    # a third page.
     write("pdf/twopage.yaml", base + (
         "  - name: Overflowing Project\n"
-        "    bullets:\n" + long_bullets
+        "    bullets:\n" + filler(58)
     ))
+    # 25 bullets measures 92.4% fill on one page; 24 measures 89.2% and would sit
+    # under the floor. The clean control has to pass every rule including the fill
+    # floor, or "clean" would only mean "clean of the rules that existed before".
     write("pdf/clean.yaml", base + (
         "  - name: Clean Project\n"
+        "    bullets:\n" + filler(25)
+    ))
+    write("pdf/underfill.yaml", base + (
+        "  - name: Underfilled Project\n"
         "    bullets:\n"
-        "      - \"Shipped a clean one page resume with no banned characters.\"\n"
+        "      - \"One bullet, which leaves the page about six sevenths empty.\"\n"
     ))
 
     print(f"fixtures written under {FIX}")
