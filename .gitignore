@@ -21,3 +21,6 @@ tests/fixtures/pdf/*.pdf
 
 # characterization artifacts, rebuilt by tests/characterize_typst.py
 tests/fixtures/typst/*.pdf
+
+# gate bookkeeping
+.apply-snapshot.json

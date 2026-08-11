@@ -32,6 +32,23 @@ Then execute all six steps from CLAUDE.md and report back concisely:
    write outreach/<Company>.md with an artifact-led email + a short LinkedIn note.
 6. Append the row to jobs/tracker.csv with a follow-up date 5-7 days out.
 
+## The gate (not optional, and not a warning)
+
+Run `.venv/bin/python scripts/apply_gate.py --snapshot` BEFORE generating anything,
+so the gate can tell what this run produced. After generating, run:
+
+    .venv/bin/python scripts/apply_gate.py --run \
+        --resume-data resumes/<Company>_<Role>.yaml --outreach outreach/<Company>.md
+
+It runs in this order and each step must pass: every produced file is a registered
+artifact, generated sources lint clean, the template is the committed one, the resume
+renders, the rendered PDF is proven to be the one just rendered, and that PDF lints
+clean. Exit 2 means the linter itself broke, which is a refusal, not a pass.
+
+On any refusal, fix the cause and re-run the gate. Do not present a file that has not
+passed, and never present one with a warning attached. If a refusal looks wrong, say
+so and stop; do not pragma around it to get a green run.
+
 Do NOT submit the application or send anything. Stage it all and give me:
 - the resume PDF path
 - the outreach draft path

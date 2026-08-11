@@ -158,6 +158,50 @@ not_ready_marker = "AWAITING WRITE-UP"
 max_pages = 1
 
 # ---------------------------------------------------------------------------
+# ARTIFACT REGISTRY. /apply must produce nothing that is not listed here. A run
+# that writes an unregistered path fails naming it, so a new artifact type added
+# later cannot be born ungated. Registering a path is a deliberate act that says
+# which lint scope applies to it.
+# ---------------------------------------------------------------------------
+[[artifacts.registry]]
+pattern = "resumes/*.yaml"
+kind = "tailored resume data"
+scope = "source"
+
+[[artifacts.registry]]
+pattern = "resumes/*.pdf"
+kind = "rendered resume"
+scope = "pdf"
+
+[[artifacts.registry]]
+pattern = "outreach/*.md"
+kind = "outreach draft, gitignored and linted anyway"
+scope = "source"
+
+[[artifacts.registry]]
+pattern = "jobs/tracker.csv"
+kind = "application tracker row"
+scope = "source"
+
+# ---------------------------------------------------------------------------
+# Extractor cross check. Guards against one extractor silently dropping text.
+# Comparing which characters appear cannot see a truncation that removes no new
+# character class, which is how a scanner that stopped at the first parenthesis
+# passed this check for two phases. So quantity is compared too.
+# ---------------------------------------------------------------------------
+[crosscheck]
+# Non whitespace character count. The stdlib extractor must never see FEWER
+# characters than poppler: that is the truncation signature. It may see slightly
+# more, because poppler drops characters in tight list layouts, measured at 1 to
+# 3 across the fixture corpus.
+max_surplus_chars = 4
+# Token counts cannot be compared tightly: poppler inserts word breaks at line
+# wraps, measured at a 0.78 ratio in the worst case. This bound therefore only
+# catches gross loss, not a small one. The character comparison is the load
+# bearing half.
+min_token_ratio = 0.75
+
+# ---------------------------------------------------------------------------
 # Rule file wiring. Any YAML declaring generation rules must be pointed at from
 # an entry point, or it is decorative.
 # ---------------------------------------------------------------------------
@@ -315,6 +359,58 @@ does not cover what happens after a file leaves. Naming that is the honest versi
 this manifest; implying full coverage is not."""
 
 [[rules]]
+id = "unregistered-artifact"
+status = "enforced"
+enforcer = "scripts/apply_gate.py"
+title = "Every file a run produces is in the artifact registry"
+sources = [
+  { note = "measured, not stated: nothing prevented a future artifact from being born ungated" },
+]
+
+[[rules]]
+id = "stale-artifact"
+status = "enforced"
+enforcer = "scripts/apply_gate.py"
+title = "The artifact linted is the one just rendered"
+sources = [
+  { note = "measured, not stated: linting a previous run's PDF while the fresh one is dirty" },
+]
+
+[[rules]]
+id = "template-identity"
+status = "enforced"
+enforcer = "scripts/apply_gate.py"
+title = "The .typ handed to the renderer is the committed template, and content arrives as data"
+sources = [
+  { note = "the Phase 3 finding holds only while content is never interpolated into .typ source" },
+]
+
+[[rules]]
+id = "linter-error-is-refusal"
+status = "enforced"
+enforcer = "scripts/apply_gate.py"
+title = "Linter exit 2 refuses the run rather than passing it"
+sources = [
+  { note = "a green exit code from a tool that never ran its checks" },
+]
+
+[[rules]]
+id = "nbsp-capability"
+status = "declared"
+title = "A deliberate non breaking space is unavailable in the template"
+sources = [
+  { note = "consequence of banning U+00A0, recorded as a capability given up" },
+]
+reason = """Not merely a banned character. Typst writes a non breaking space as ~, \
+which renders to U+00A0, so the template cannot hold one at all. That is the right \
+default for a one page resume, where the places a non breaking space would help are \
+few and the risk of an invisible banned character is constant. If you ever want one, \
+this is the entry to argue with rather than a rule to work around. Related: poppler \
+normalizes U+00A0 to a space while the stdlib extractor preserves it, so the stdlib \
+extractor's conservatism is load bearing. If authority for the PDF check ever moves to \
+poppler, this stops being detected and nothing would announce that."""
+
+[[rules]]
 id = "not-x-its-y"
 status = "declared"
 title = "No \"it's not X, it's Y\" constructions"
@@ -422,7 +518,7 @@ status = "declared"
 title = "Never auto-submit an application or auto-send an email"
 sources = [
   { file = "CLAUDE.md", line = 132, quote = "Automate everything up to the moment of submissi" },
-  { file = ".claude/commands/apply.md", line = 35, quote = "Do NOT submit the application or send anything." },
+  { file = ".claude/commands/apply.md", line = 52, quote = "Do NOT submit the application or send anything." },
 ]
 reason = "A property of operator behaviour, not of file contents."
 

@@ -75,8 +75,13 @@ def load_config(root):
     return cfg
 
 
-def enforced_rule_ids(cfg):
-    return [r["id"] for r in cfg.get("rules", []) if r.get("status") == "enforced"]
+def enforced_rule_ids(cfg, enforcer=None):
+    """Rules enforced by `enforcer`. Rules carrying a different enforcer are checked
+    by that tool, not this one, and must not be demanded of this one."""
+    return [r["id"] for r in cfg.get("rules", [])
+            if r.get("status") == "enforced"
+            and r.get("enforcer", "scripts/lint_writing.py") == (
+                enforcer or "scripts/lint_writing.py")]
 
 
 def _chars(cfg, key):
@@ -424,6 +429,8 @@ def check_citations(root, cfg):
     # root. Resolving them against the root made every fixture mini repo inherit
     # the canonical config's citations and report all of them as dangling.
     base = os.path.dirname(config_path)
+    if os.path.abspath(root) != os.path.abspath(base):
+        return []          # a fixture root borrowing this config is not its repo
     config_lines = read_lines(config_path)
     for rule in cfg.get("rules", []):
         for src in rule.get("sources", []):
@@ -633,10 +640,11 @@ def render_manifest(cfg):
     add("")
     add("## Enforced")
     add("")
-    add("| Rule id | Rule | Stated in |")
-    add("|---|---|---|")
+    add("| Rule id | Rule | Enforced by | Stated in |")
+    add("|---|---|---|---|")
     for r in enforced:
-        add(f"| `{r['id']}` | {r['title']} | {_sources(r)} |")
+        by = r.get("enforcer", "scripts/lint_writing.py").rsplit("/", 1)[-1]
+        add(f"| `{r['id']}` | {r['title']} | `{by}` | {_sources(r)} |")
     add("")
     for r in enforced:
         if r.get("note"):

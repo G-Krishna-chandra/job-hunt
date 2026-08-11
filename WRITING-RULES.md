@@ -2,27 +2,31 @@
 
 Generated from `writing-rules.toml` by `scripts/lint_writing.py --manifest`. Do not hand edit: hand maintaining this file would reintroduce the drift the config exists to remove.
 
-Config last updated 2026-08-10. 15 rules enforced, 13 declared and not enforced.
+Config last updated 2026-08-10. 19 rules enforced, 14 declared and not enforced.
 
 ## Enforced
 
-| Rule id | Rule | Stated in |
-|---|---|---|
-| `banned-codepoint` | No banned punctuation codepoints in source | collapsed 2026-08-10 from CLAUDE.md:13, outreach/playbook.md:44-45, content/rite-internship.yaml:20; those three now point here |
-| `unknown-non-ascii` | Non-ASCII that is neither banned nor allowlisted fails | derived from the CLAUDE.md:12 scope sentence |
-| `pdf-banned-codepoint` | No banned codepoints in rendered PDF text | the punctuation rule applied to rendered output |
-| `pdf-unknown-non-ascii` | Non-ASCII in rendered PDF text must be on the PDF allowlist | derived |
-| `char-cap` | Blocks under a heading declaring a character cap must fit it | collapsed 2026-08-10 from outreach/playbook.md:46-47; caps are now declared per heading |
-| `banned-word` | No banned adjectives, listed once under Banned words below | collapsed 2026-08-10 from content/rite-internship.yaml:19 |
-| `pragma-missing-reason` | A writing-lint pragma must carry a reason | derived from the pragma design |
-| `placeholder-marker` | No CONFIRM or unresolved marker survives into a generated artifact | `CLAUDE.md:56` |
-| `not-ready-entry` | An entry flagged not ready must not render onto a resume | `content/portfolio.yaml:98`, `content/portfolio.yaml:108` |
-| `resume-one-page` | A rendered resume is one page | `CLAUDE.md:116`, `.claude/commands/apply.md:30` |
-| `font-floor` | Body text is at least 10pt, sub floor accents named here only | `CLAUDE.md:117` |
-| `internal-only-tracked` | No tracked file contains an internal_only key | `content/rite-internship.yaml:21` |
-| `orphan-rule-file` | A file declaring generation rules must be referenced from an entry point | derived from content/rite-internship.yaml being unreferenced |
-| `typst-markup-shorthand` | No transformable shorthand in .typ markup text | measured, not stated: tests/characterize_typst.py |
-| `stale-citation` | Every manifest citation still resolves to the text it quotes | measured, not stated: 19 citations went stale in Phase 2 when collapsing the rules shifted line numbers |
+| Rule id | Rule | Enforced by | Stated in |
+|---|---|---|---|
+| `banned-codepoint` | No banned punctuation codepoints in source | `lint_writing.py` | collapsed 2026-08-10 from CLAUDE.md:13, outreach/playbook.md:44-45, content/rite-internship.yaml:20; those three now point here |
+| `unknown-non-ascii` | Non-ASCII that is neither banned nor allowlisted fails | `lint_writing.py` | derived from the CLAUDE.md:12 scope sentence |
+| `pdf-banned-codepoint` | No banned codepoints in rendered PDF text | `lint_writing.py` | the punctuation rule applied to rendered output |
+| `pdf-unknown-non-ascii` | Non-ASCII in rendered PDF text must be on the PDF allowlist | `lint_writing.py` | derived |
+| `char-cap` | Blocks under a heading declaring a character cap must fit it | `lint_writing.py` | collapsed 2026-08-10 from outreach/playbook.md:46-47; caps are now declared per heading |
+| `banned-word` | No banned adjectives, listed once under Banned words below | `lint_writing.py` | collapsed 2026-08-10 from content/rite-internship.yaml:19 |
+| `pragma-missing-reason` | A writing-lint pragma must carry a reason | `lint_writing.py` | derived from the pragma design |
+| `placeholder-marker` | No CONFIRM or unresolved marker survives into a generated artifact | `lint_writing.py` | `CLAUDE.md:56` |
+| `not-ready-entry` | An entry flagged not ready must not render onto a resume | `lint_writing.py` | `content/portfolio.yaml:98`, `content/portfolio.yaml:108` |
+| `resume-one-page` | A rendered resume is one page | `lint_writing.py` | `CLAUDE.md:116`, `.claude/commands/apply.md:30` |
+| `font-floor` | Body text is at least 10pt, sub floor accents named here only | `lint_writing.py` | `CLAUDE.md:117` |
+| `internal-only-tracked` | No tracked file contains an internal_only key | `lint_writing.py` | `content/rite-internship.yaml:21` |
+| `orphan-rule-file` | A file declaring generation rules must be referenced from an entry point | `lint_writing.py` | derived from content/rite-internship.yaml being unreferenced |
+| `typst-markup-shorthand` | No transformable shorthand in .typ markup text | `lint_writing.py` | measured, not stated: tests/characterize_typst.py |
+| `stale-citation` | Every manifest citation still resolves to the text it quotes | `lint_writing.py` | measured, not stated: 19 citations went stale in Phase 2 when collapsing the rules shifted line numbers |
+| `unregistered-artifact` | Every file a run produces is in the artifact registry | `apply_gate.py` | measured, not stated: nothing prevented a future artifact from being born ungated |
+| `stale-artifact` | The artifact linted is the one just rendered | `apply_gate.py` | measured, not stated: linting a previous run's PDF while the fresh one is dirty |
+| `template-identity` | The .typ handed to the renderer is the committed template, and content arrives as data | `apply_gate.py` | the Phase 3 finding holds only while content is never interpolated into .typ source |
+| `linter-error-is-refusal` | Linter exit 2 refuses the run rather than passing it | `apply_gate.py` | a green exit code from a tool that never ran its checks |
 
 - **`banned-codepoint`**: Three prose statements with three different scopes collapsed into this file. The narrowest of them banned only the em dash, which is why four en dashes survived an earlier cleanup.
 - **`pdf-banned-codepoint`**: Separate claim from source cleanliness. Typesetting can substitute characters.
@@ -39,6 +43,7 @@ A rule stated and not checked should be visible as such rather than implied to b
 | Rule id | Rule | Stated in | Why it is not enforced |
 |---|---|---|---|
 | `outside-the-repo` | Any tool between a linted file and the recipient can reintroduce these characters | the boundary of what this repo can gate | Pasting an email body into a composer that applies autocorrect, an ATS that re-renders a resume, or a phone keyboard that substitutes an apostrophe, all sit outside anything here can check. The gate covers files in this repo and the PDFs it renders. It does not cover what happens after a file leaves. Naming that is the honest version of this manifest; implying full coverage is not. |
+| `nbsp-capability` | A deliberate non breaking space is unavailable in the template | consequence of banning U+00A0, recorded as a capability given up | Not merely a banned character. Typst writes a non breaking space as ~, which renders to U+00A0, so the template cannot hold one at all. That is the right default for a one page resume, where the places a non breaking space would help are few and the risk of an invisible banned character is constant. If you ever want one, this is the entry to argue with rather than a rule to work around. Related: poppler normalizes U+00A0 to a space while the stdlib extractor preserves it, so the stdlib extractor's conservatism is load bearing. If authority for the PDF check ever moves to poppler, this stops being detected and nothing would announce that. |
 | `not-x-its-y` | No "it's not X, it's Y" constructions | `CLAUDE.md:20` | Needs to separate the rhetorical frame from ordinary negation. The probe regex written during Phase 1 returned zero hits on a repo known to contain ordinary negations, so it was both leaky and blind. |
 | `no-invented-metrics` | Never invent metrics | `CLAUDE.md:22`, `content/portfolio.yaml:16`, `content/rite-internship.yaml:11` | Cross checking numbers in a generated resume against source files collides with dates, phone digits, version numbers, and rewordings such as 4,000+ against 4000. |
 | `bullet-shape` | Every resume bullet: strong verb, what you built, a concrete result, one line | `CLAUDE.md:25` | "One line" has no character definition and "concrete result" is semantic. |
@@ -49,7 +54,7 @@ A rule stated and not checked should be visible as such rather than implied to b
 | `evaluated-not-used` | Say evaluated, not used, for keywords listed evaluated_only | content/rite-internship.yaml generation_rules | Requires knowing which sense a keyword carries in a sentence. |
 | `followup-window` | Set a follow-up date 5 to 7 days out | `CLAUDE.md:129` | Nothing in the repo records a send date, so the gap in jobs/tracker.csv is measured from the date a row was added rather than from a send. Enforcing it would mean inventing a field to satisfy a checker. Recording send dates is a product decision. |
 | `tone` | Concise, direct, declarative, active voice | `CLAUDE.md:21` | Not mechanically checkable. |
-| `no-auto-send` | Never auto-submit an application or auto-send an email | `CLAUDE.md:132`, `.claude/commands/apply.md:35` | A property of operator behaviour, not of file contents. |
+| `no-auto-send` | Never auto-submit an application or auto-send an email | `CLAUDE.md:132`, `.claude/commands/apply.md:52` | A property of operator behaviour, not of file contents. |
 | `honest-commits` | Never fake or backdate commit history | `CLAUDE.md:96` | A property of how commits are made, not of file contents. |
 
 ## Banned codepoints

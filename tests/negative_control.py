@@ -105,27 +105,104 @@ def check_no_ligatures():
     return "PASS (profile, workflow, efficient, final all extract as ASCII)"
 
 
-def check_extractor_against_poppler():
-    """Cross validate the stdlib PDF extractor. Skipped if poppler is absent."""
+def compare_extractions(mine, theirs, cfg):
+    """Compare class AND quantity.
+
+    Comparing only which characters appear cannot see a truncation that removes no
+    new character class, which is exactly how a scanner that stopped at the first
+    parenthesis passed this check for two phases while dropping text. So the non
+    whitespace character count is compared too, order independently, since poppler
+    reads a two column header in a different order.
+    """
+    cc = cfg.get("crosscheck", {})
+    max_surplus = cc.get("max_surplus_chars", 4)
+    min_ratio = cc.get("min_token_ratio", 0.75)
+
+    a = "".join(mine.split()).replace("\u00a0", "")
+    b = "".join(theirs.split()).replace("\u00a0", "")
+    # nbsp is normalized out of both: poppler emits it as a space, the stdlib
+    # extractor preserves it, and that difference is characterized, not a defect.
+    cls_a = {ch for ch in mine if ord(ch) > 127 and ch != "\u00a0"}
+    cls_b = {ch for ch in theirs if ord(ch) > 127 and ch != "\u00a0"}
+    if cls_a != cls_b:
+        diff = sorted(f"U+{ord(c):04X}" for c in cls_a ^ cls_b)
+        return False, f"character classes differ: {', '.join(diff)}"
+    deficit = len(b) - len(a)
+    if deficit > 0:
+        return False, (f"stdlib saw {deficit} FEWER non-whitespace characters than "
+                       f"poppler ({len(a)} vs {len(b)}); that is the truncation "
+                       f"signature this check exists to catch")
+    if -deficit > max_surplus:
+        return False, (f"stdlib saw {-deficit} MORE characters than poppler "
+                       f"({len(a)} vs {len(b)}), over the {max_surplus} allowed")
+    ta, tb = len(mine.split()), len(theirs.split())
+    if tb and ta / tb < min_ratio:
+        return False, f"token ratio {ta/tb:.2f} below {min_ratio}"
+    return True, f"chars {len(a)} vs {len(b)}, tokens {ta} vs {tb}"
+
+
+def check_negative_results():
+    """Phase 3 measured that the renderer produces no arrow form, no superscript
+    ordinal, and no multiplication sign. Nothing enforced that, so a renderer or
+    font change would turn a useful negative result into a silent new character.
+    """
+    import pdf_text
+    pdf = os.path.join(FIX, "typst", "characterize_markup.pdf")
+    if not os.path.exists(pdf):
+        return "SKIP (run tests/characterize_typst.py first)"
+    text = pdf_text.extract_text(pdf)
+    watched = {0x2192: "RIGHTWARDS ARROW", 0x2190: "LEFTWARDS ARROW",
+               0x2260: "NOT EQUAL TO", 0x00D7: "MULTIPLICATION SIGN",
+               0x00B9: "SUPERSCRIPT ONE", 0x00B2: "SUPERSCRIPT TWO",
+               0x00B3: "SUPERSCRIPT THREE"}
+    watched.update({cp: "SUPERSCRIPT" for cp in range(0x2070, 0x2080)})
+    found = sorted({f"U+{ord(c):04X} {watched[ord(c)]}" for c in text
+                    if ord(c) in watched})
+    if found:
+        return f"FAIL ({', '.join(found)} now emitted; that needs a ruling)"
+    for probe in ("->", "!=", "1st"):
+        if probe not in text:
+            return f"FAIL ({probe!r} no longer survives as ASCII)"
+    return "PASS (-> and != stay ASCII, 1st stays 1st, no arrows or multiplication sign)"
+
+
+def check_extractor_against_poppler(cfg):
+    """Cross validate the stdlib extractor across the whole fixture corpus."""
     import shutil
     if not shutil.which("pdftotext"):
         return "SKIP (pdftotext not installed)"
     import pdf_text
-    pdf = os.path.join(FIX, "pdf", "dash.pdf")
-    mine = set(ch for ch in pdf_text.extract_text(pdf) if ord(ch) > 127)
-    proc = subprocess.run(["pdftotext", "-enc", "UTF-8", pdf, "-"],
-                          capture_output=True, text=True)
-    theirs = set(ch for ch in proc.stdout if ord(ch) > 127)
-    if mine != theirs:
-        return (f"FAIL (stdlib {sorted(hex(ord(c)) for c in mine)} != "
-                f"poppler {sorted(hex(ord(c)) for c in theirs)})")
-    return f"PASS (both see {sorted('U+%04X' % ord(c) for c in mine)})"
+    pdfs = [os.path.join(FIX, "pdf", f"{n}.pdf") for n in PDF_FIXTURES]
+    pdfs += [os.path.join(FIX, "typst", f"characterize_{n}.pdf")
+             for n in ("markup", "content")]
+    pdfs += [os.path.join(ROOT, "resumes", "RESPEC_Data_Science_Intern.pdf")]
+    lines, failed = [], 0
+    for pdf in pdfs:
+        if not os.path.exists(pdf):
+            continue
+        mine = pdf_text.extract_text(pdf)
+        theirs = subprocess.run(["pdftotext", "-enc", "UTF-8", pdf, "-"],
+                                capture_output=True, text=True).stdout
+        ok, msg = compare_extractions(mine, theirs, cfg)
+        failed += 0 if ok else 1
+        lines.append(f"      {'ok  ' if ok else 'FAIL'} {os.path.basename(pdf):<34} {msg}")
+
+    # Negative control for the cross check itself: a truncated extraction must fail.
+    sample = pdf_text.extract_text(os.path.join(FIX, "pdf", "twopage.pdf"))
+    ok, msg = compare_extractions(sample[:-40], sample, cfg)
+    lines.append(f"      {'FAIL' if ok else 'ok  '} {'<truncation control>':<34} "
+                 f"{'truncation NOT detected' if ok else 'truncation detected: ' + msg}")
+    if ok:
+        failed += 1
+    head = "PASS" if not failed else f"FAILED ({failed})"
+    return head + "\n" + "\n".join(lines)
 
 
 def main():
     try:
         import lint_writing
-        enforced = lint_writing.enforced_rule_ids(lint_writing.load_config(ROOT))
+        cfg = lint_writing.load_config(ROOT)
+        enforced = lint_writing.enforced_rule_ids(cfg)
         build_pdf_fixtures()
     except Exception as e:                                  # noqa: BLE001
         print(f"negative control could not start: {e}", file=sys.stderr)
@@ -180,8 +257,9 @@ def main():
         else:
             print(f"    {name:<44} PASSED  exit=0")
 
-    print(f"\n  pdf extractor cross check: {check_extractor_against_poppler()}")
+    print(f"\n  pdf extractor cross check: {check_extractor_against_poppler(cfg)}")
     print(f"  ligature regression guard: {check_no_ligatures()}")
+    print(f"  negative result guard:     {check_negative_results()}")
 
     never = sorted(set(enforced) - fired)
     if never:
