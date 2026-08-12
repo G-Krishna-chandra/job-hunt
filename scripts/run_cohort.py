@@ -58,9 +58,12 @@ def eligibility(jd_text):
     import batch
     m = batch.CITIZENSHIP.search(jd_text)
     if m:
-        line = next((l.strip() for l in jd_text.splitlines()
-                     if m.group(0).lower() in l.lower()), m.group(0))
-        return f"the posting requires US citizenship or a clearance: {line[:160]!r}"
+        # The surrounding text, not a line lookup. Looking the match up by line
+        # printed the wrong line for Booz Allen, which made a correct drop look like
+        # a false positive; a dropped row has to carry the sentence that dropped it.
+        i = m.start()
+        context = " ".join(jd_text[max(0, i - 90):i + 110].split())
+        return f"the posting requires US citizenship or a clearance: {context!r}"
     return None
 
 
