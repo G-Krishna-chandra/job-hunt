@@ -308,9 +308,24 @@ scope = "source"
 # name a technology. Kubernetes is the case that motivated it: the Dynamo posting
 # asks for it and the user has never used it.
 #
-# A cover letter gets one more source, the fetched job description sitting in its
-# own folder, because a letter legitimately names the company, the team, and the
-# product, and none of those appear on a resume. Nothing beyond these four.
+# A cover letter gets two more sources from its own folder: the fetched posting and
+# the application record, because a letter legitimately names the company, the team,
+# the product, and the person it is addressed to, and none of those appear on a
+# resume. Nothing beyond that.
+#
+# The letter is also checked NARROWLY, and this is the honest part. A resume bullet
+# is drawn from the master, so a whole vocabulary subset rule is the rule stated
+# literally. A letter is new prose by construction; the research finding that
+# matters most is that it must NOT restate the resume. Applied whole, the rule
+# reported "welcome", "myself", and "underneath" on a real letter. For letters it
+# therefore narrows to tokens that carry a claim: capitalised away from the start of
+# a line, or holding a digit or an identifier character. Kubernetes, Golang,
+# TensorRT-LLM, and C++17 match; ordinary prose does not. That is a heuristic where
+# the resume rule is literal, and its blind spots are on the rule entry.
+#
+# Both are compared after a crude suffix strip, because an inflection is not a new
+# claim: "kernels" in the master did not cover "kernel" in a letter, and five of the
+# first twenty five findings on a real letter were nothing but tense and plural.
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
 # Cover letters. Length is DISPUTED in the sources and this range is a judgment
@@ -479,7 +494,7 @@ title = "A tailored resume's vocabulary is a subset of the master's"
 sources = [
   { note = "reframing is permitted and bounded; enforce it rather than promise it" },
 ]
-note = "Catches exactly one thing: a token that was not there before. It cannot catch a false claim assembled from words already present, a reordering that implies something untrue, or a figure moved from the project that earned it. It also cannot catch a padded skills line, because content/portfolio.yaml is itself a vocabulary source, so every entry in the skills bank is permitted vocabulary by construction; the used_in provenance check is what holds that line honest. A cover letter is additionally allowed the words of the posting sitting in its own folder, which is a real widening bounded to that one file."
+note = "On a resume: catches exactly one thing, a token that was not there before. On a cover letter it is narrowed to claim shaped tokens, because a letter is new prose and the whole subset rule reported ordinary English on a real one; the blind spot of the narrow form is that an all lowercase technology name slips through, and a capitalised ordinary word mid sentence is a false positive needing a pragma. Both forms compare after a suffix strip, so an inflection of a permitted word is permitted. It cannot catch a false claim assembled from words already present, a reordering that implies something untrue, or a figure moved from the project that earned it. It also cannot catch a padded skills line, because content/portfolio.yaml is itself a vocabulary source, so every entry in the skills bank is permitted vocabulary by construction; the used_in provenance check is what holds that line honest. A cover letter is additionally allowed the words of the posting sitting in its own folder, which is a real widening bounded to that one file."
 
 [[rules]]
 id = "resume-page-fill"

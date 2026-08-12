@@ -506,6 +506,31 @@ def _tex_tokens(text):
     return {t.lower().strip(".,") for t in TOKEN_RE.findall(text)}
 
 
+def _stem(tok):
+    """A crude suffix strip, applied to both sides of the vocabulary comparison.
+
+    An inflection is not a new claim. Without this, "kernels" in the master did not
+    cover "kernel" in a letter, and five of the first twenty five findings on a real
+    letter were nothing but tense and plural. It can in principle stem a genuinely
+    new word onto an existing one; the words that matter here are technology names,
+    which do not inflect.
+    """
+    for suf in ("ically", "ingly", "edly", "ing", "ed", "es", "ly", "s"):
+        if tok.endswith(suf) and len(tok) - len(suf) >= 4:
+            base = tok[: -len(suf)]
+            if len(base) > 4 and base[-1] == base[-2] and base[-1] not in "aeiou":
+                base = base[:-1]                        # capped -> cap
+            return base
+    return tok
+
+
+# A token that carries a claim: a technology, a product, a proper noun, a version.
+# Capitalised away from the start of a line, or holding a digit or an identifier
+# character. Kubernetes, Golang, TensorRT-LLM, C++17, and PyTorch all match; welcome,
+# myself, and underneath do not.
+CLAIM_SHAPED = re.compile(r"^[A-Z]|[0-9+#._]")
+
+
 def _vocabulary(root, sources):
     vocab = set()
     for rel in sources:
@@ -570,12 +595,39 @@ def check_reframe_vocabulary(root, cfg):
                 ))
                 continue
             vocab |= _tex_tokens("\n".join(read_lines(extra)))
+            # The application record too: it holds the addressee's name and the
+            # company, which a letter has to be able to say out loud.
+            record = os.path.join(os.path.dirname(path),
+                                  cfg.get("job_folder", {}).get("record",
+                                                                "application.json"))
+            if os.path.exists(record):
+                vocab |= _tex_tokens("\n".join(read_lines(record)))
+        stems = {_stem(t) for t in vocab}
         lines = read_lines(path)
         allowed, _ = parse_pragmas(lines, path)
         found = []
         for i, line in enumerate(lines, 1):
-            for tok in sorted(_tex_tokens(line) - vocab):
+            for tok in sorted(_tex_tokens(line)):
+                if tok in vocab or _stem(tok) in stems:
+                    continue
                 col = line.lower().find(tok)
+                if is_letter:
+                    # A letter is new prose by construction: the whole point of one
+                    # is that it does NOT restate the resume. A whole vocabulary
+                    # subset rule therefore fights the document's purpose, and on a
+                    # real letter it reported "welcome", "myself", and "underneath".
+                    # So for letters it narrows to tokens that carry a claim. That is
+                    # a heuristic where the resume rule is literal, and its blind
+                    # spot is written down: an all lowercase technology name slips
+                    # through, and a capitalised ordinary word mid sentence is a
+                    # false positive that takes a pragma.
+                    original = line[col:col + len(tok)] if col >= 0 else tok
+                    # Line initial, allowing for indentation: a capital there is
+                    # sentence case, not a proper noun. "Dear" opening a salutation
+                    # is the case that found this.
+                    line_initial = col == len(line) - len(line.lstrip())
+                    if not CLAIM_SHAPED.search(original) or line_initial:
+                        continue
                 found.append(Finding(
                     "reframe-vocabulary", path, i, max(col, 0) + 1,
                     f'"{tok}" appears in this tailored file and in none of its '
@@ -786,6 +838,17 @@ def lint(root, cfg, paths=None):
                 findings += check_text(path, cfg)
                 text_paths.append(path)
         findings += check_internal_only(root, cfg, paths=text_paths)
+        # Every glob driven check, run and then filtered to the given paths. These
+        # used to run in a sweep only, so the gate blessed an artifact against a
+        # smaller rule set than the sweep would apply to the same file, and a cover
+        # letter passed the gate while `make lint` failed it. One implementation,
+        # both entry points.
+        wanted = {os.path.abspath(p) for p in paths}
+        for check in (check_placeholders, check_not_ready, check_font_floor,
+                      check_rule_file_wiring, check_tex_markup_shorthands,
+                      check_reframe_vocabulary, check_cover_letter_length):
+            findings += [f for f in check(root, cfg)
+                         if os.path.abspath(f.path) in wanted]
         return findings
 
     for path in collect_files(root, cfg):
