@@ -492,7 +492,7 @@ id = "placeholder-marker"
 status = "enforced"
 title = "No CONFIRM or unresolved marker survives into a generated artifact"
 sources = [
-  { file = "CLAUDE.md", line = 66, quote = "come first. Drop anything unused and anything st" },
+  { file = "CLAUDE.md", line = 101, quote = "blocks an unresolved" },
 ]
 note = "The trailing question mark form of this rule is checked in resume data YAML only, not in prose, where question marks are ordinary."
 
@@ -510,7 +510,7 @@ id = "resume-one-page"
 status = "enforced"
 title = "A rendered resume is one page"
 sources = [
-  { file = "CLAUDE.md", line = 130, quote = "Keep it to one page by cutting entries" },
+  { file = "CLAUDE.md", line = 176, quote = "One page is the CEILING" },
   { file = ".claude/commands/apply.md", line = 31, quote = "checks the page count and the fill" },
 ]
 
@@ -671,7 +671,7 @@ id = "not-x-its-y"
 status = "declared"
 title = "No \"it's not X, it's Y\" constructions"
 sources = [
-  { file = "CLAUDE.md", line = 20, quote = "No \"it's not X, it's Y\" constructions." },
+  { file = "CLAUDE.md", line = 45, quote = "No \"it's not X, it's Y\" constructions." },
 ]
 reason = """Needs to separate the rhetorical frame from ordinary negation. The probe \
 regex written during Phase 1 returned zero hits on a repo known to contain ordinary \
@@ -682,7 +682,7 @@ id = "no-invented-metrics"
 status = "declared"
 title = "Never invent metrics"
 sources = [
-  { file = "CLAUDE.md", line = 22, quote = "Never invent metrics. Use only numbers already i" },
+  { file = "CLAUDE.md", line = 47, quote = "Never invent metrics. Use only numbers already i" },
   { file = "content/portfolio.yaml", line = 20, quote = "All metrics here trace to the resume or a repo R" },
   { file = "content/rite-internship.yaml", line = 11, quote = "Never state a metric that is not in the metrics" },
 ]
@@ -694,7 +694,7 @@ id = "bullet-shape"
 status = "declared"
 title = "Every resume bullet: strong verb, what you built, a concrete result, one line"
 sources = [
-  { file = "CLAUDE.md", line = 25, quote = "Every resume bullet: strong verb + what you buil" },
+  { file = "CLAUDE.md", line = 50, quote = "Every resume bullet: strong verb + what you buil" },
 ]
 reason = "\"One line\" has no character definition and \"concrete result\" is semantic."
 
@@ -703,7 +703,7 @@ id = "email-length"
 status = "declared"
 title = "Outreach email is 4 to 6 sentences"
 sources = [
-  { file = "outreach/playbook.md", line = 32, quote = "Short. 4-6 sentences. One clear, low ask. Make r" },
+  { file = "outreach/playbook.md", line = 52, quote = "Short. 4-6 sentences. One clear, low ask. Make r" },
 ]
 reason = "Sentence splitting is unreliable on text containing URLs and abbreviations."
 
@@ -771,7 +771,7 @@ id = "tone"
 status = "declared"
 title = "Concise, direct, declarative, active voice"
 sources = [
-  { file = "CLAUDE.md", line = 21, quote = "Concise, direct, declarative. Cut hedges and fil" },
+  { file = "CLAUDE.md", line = 46, quote = "Concise, direct, declarative. Cut hedges and fil" },
 ]
 reason = "Not mechanically checkable."
 
@@ -780,7 +780,7 @@ id = "no-auto-send"
 status = "declared"
 title = "Never auto-submit an application or auto-send an email"
 sources = [
-  { file = "CLAUDE.md", line = 146, quote = "Automate everything up to the moment of submissi" },
+  { file = "CLAUDE.md", line = 226, quote = "Automate everything up to the moment of submissi" },
   { file = ".claude/commands/apply.md", line = 53, quote = "Do NOT submit the application or send anything." },
 ]
 reason = "A property of operator behaviour, not of file contents."
@@ -790,6 +790,6 @@ id = "honest-commits"
 status = "declared"
 title = "Never fake or backdate commit history"
 sources = [
-  { file = "CLAUDE.md", line = 106, quote = "backdate commit history; the honest fix for the" },
+  { file = "CLAUDE.md", line = 145, quote = "backdate commit history; the honest fix for the" },
 ]
 reason = "A property of how commits are made, not of file contents."

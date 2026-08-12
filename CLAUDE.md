@@ -5,9 +5,34 @@ loop below: classify it, tailor a resume, draft outreach, and log it. You have a
 chat interface, so ask for the JD or a clarification when you need one, then act.
 
 ## Who you're working for
-- Your Full Name, CS&E @ Your University, grad May 2028. F-1 visa.
-- Builder profile. Deep projects (MLcompiler, Coglay, agentic RAG). Lead with
-  evidence of shipping real things; that is the wedge, not generic enthusiasm.
+- Your Full Name, CS&E @ Your University, grad June 2028. F-1 visa.
+  The resume header and signature use the full name; use it in anything a recruiter
+  reads. June 2028 is what templates/master-resume.tex and content/portfolio.yaml
+  both say; this file said May until 2026-08-12 and was the odd one out.
+- Builder profile. The strongest current material is the Rite Software internship:
+  a delegation console over ERP process data, and a two-tier vLLM benchmark on a DGX
+  Spark. Then MLcompiler, the agentic RAG work at Satven, and Beetle (formerly named
+  Coglay, closed source). Lead with evidence of shipping real things; that is the
+  wedge, not generic enthusiasm.
+
+## Read this before you start
+`docs/SESSION-BRIEF.md` carries the decisions already made and the reasoning behind
+them. Read it rather than relitigating settled rulings. If you disagree with one,
+say so and let the user rule; do not quietly reverse it.
+
+## The enforcement layer (it will refuse you, so know it exists)
+- `make lint` sweeps the repo. `make controls` proves every rule can still fail.
+  `make paths` runs the loop against a job name built to break quoting.
+  `.venv/bin/python tests/gate_control.py` proves every gate refusal fires.
+- `scripts/apply_gate.py` is the gate. Nothing is presented as ready to send until it
+  exits 0. Order: snapshot, generate, lint sources, render, lint the FRESH artifacts,
+  present. Exit 2 from the linter is a REFUSAL, not a pass: it means the checks never
+  ran.
+- Every check must be demonstrated capable of failing before you claim it passes.
+  A new rule without a fixture in `tests/negative_control.py` fails the run by name.
+- Do not weaken a check, widen an allowlist, or relax a threshold because your own
+  change tripped it. If a threshold genuinely needs to move, say so with the
+  measurement behind it and let the user decide.
 
 ## Writing rules (apply to every file in this repo, generated or authored)
 Punctuation, banned words, and character caps are defined in `writing-rules.toml`
@@ -43,7 +68,10 @@ Read the JD. Output:
   drive both project selection and the skills ordering (ATS matches on keywords).
 - work authorization signal: does it say "US citizen / clearance required" (hard
   stop for the user), "no sponsorship now or in future" (soft stop, note it), or
-  nothing (fine, CPT/OPT covers a student internship). Record this in the tracker.
+  nothing (fine, CPT/OPT covers a student internship). Record this in
+  `application.json`, and save the fetched posting as `job-description.md` in the
+  job folder: it is the cover letter's extra vocabulary source and the evidence of
+  what the posting said.
 - the team/product and, if findable, who the work reports to (for personalization).
 
 ### 2. Select content
@@ -53,6 +81,9 @@ wording, two pages by design, each entry delimited by `%% ENTRY: <id>` and
 with scripts/cut_resume.py. Never edit an entry's wording to make it fit; cut a
 whole entry instead. `scripts/cut_resume.py --list` shows the ids.
 
+Jobs are never cut. They are pinned by section through `[cut] pinned_sections`, so a
+job added to the master is pinned the day it lands. Tailoring cuts projects.
+
 content/portfolio.yaml is no longer a resume source. It stays as the tagged content
 library behind selection, outreach, and the gap check, and its per-tag bullets are
 the reasoning aid for which .tex entries to keep. Do not render from it.
@@ -61,9 +92,17 @@ For selection reasoning, from content/portfolio.yaml pull:
 - Experience: choose the per-tag bullet framing that matches the primary tag.
 - Projects: the 2-3 highest-`signal` items whose tags match primary, then
   secondary. Prefer depth over breadth. Use the matching per-tag bullets.
-- Coursework: 4-6 from coursework_bank whose tags match the primary tag.
-- Skills: the subset that overlaps the JD's stated stack, ordered so JD keywords
-  come first. Drop anything unused and anything still marked CONFIRM/`?`.
+- Skills: run `scripts/select_skills.py`, which does this mechanically from the
+  `skills_bank` in content/portfolio.yaml. It takes the intersection with the JD's
+  keywords, orders those first, and fills to a measured character cap. A skill whose
+  `used_in` is empty CANNOT be emitted, whatever the posting asks for; that is the
+  anti-stuffing rule and `skill-provenance` enforces it on the rendered file. Pass
+  `--prefer` to rank the remainder, the same way `--fit` takes a `--rank`. Drop
+  anything still marked CONFIRM or `?`; `placeholder-marker` blocks an unresolved
+  marker from rendering, so an unfilled field fails the run rather than shipping.
+- Coursework: 4-6 from `coursework_bank` whose tags match the primary tag, passed to
+  `cut_resume.py --coursework`. The line is not inside an entry block, so a cut
+  cannot reach it; substitution is the only way to tailor it.
 
 ### 3. Gap check (be honest here)
 If no project scores high for the primary tag, decide reframe vs. build:
@@ -118,43 +157,103 @@ project for each on his own time, ahead of need. That keeps portfolio.yaml cover
 everything, makes every timeline honest, and means the on-demand build is a rare
 fallback rather than the default.
 
-### 4. Cut the resume
-    .venv/bin/python scripts/cut_resume.py --keep <id,id,id> \
-        --out resumes/<Company>_<Role>.tex
+### 4. Cut the resume, and let the gate render it
+Everything for one application goes in `job-content/<Company> - <Role>/`. The
+recipient facing filenames are the same for every application on purpose; a resume
+named after the company reads as mass applied.
 
-Then STOP. There is no TeX engine on this machine, so nothing here renders the .tex
-and none of the PDF checks apply to it. the user compiles in Overleaf under pdfLaTeX
-and checks the page count himself. Hand him the .tex, the ids kept, and the ids cut
-with a reason for each cut. Say plainly that the page count is unverified.
+Prefer `--fit` over `--keep`. It starts from the pinned entries and adds ranked ones
+while the document still holds one page, which is what solves the fill problem
+below. `--keep` is for reproducing a decision already made.
 
-Keep it to one page by cutting entries, not by editing wording and not by shrinking
-type. If it still overflows, say which entry you would cut next and why.
+    .venv/bin/python scripts/select_skills.py --job "<folder>" \
+        --prefer systems_ml,languages,infrastructure,data
+    .venv/bin/python scripts/cut_resume.py --fit --rank <id,id,id> \
+        --skills "<the line select_skills printed>" \
+        --coursework "<4-6 items for the primary tag>" \
+        --out "job-content/<folder>/Your Full Name's Resume.tex"
 
-### 5. Draft outreach (see outreach/playbook.md)
+One page is the CEILING. `[cut] target_fill` in writing-rules.toml is the FLOOR, and
+a cut that underfills is a defect, not a near miss: it wastes space an entry could
+have occupied and reads as thin experience. Both are enforced on the rendered PDF,
+so do not eyeball either. The floor is calibrated against measurements, not chosen.
+
+Then run the gate. It renders the .tex with pdflatex, proves the PDF it checks is the
+one it just rendered, and lints it for banned codepoints, unknown non ASCII, the page
+count, the fill, and placeholder markers:
+
+    .venv/bin/python scripts/apply_gate.py --snapshot     # BEFORE generating
+    .venv/bin/python scripts/apply_gate.py --run --job "<folder>"
+
+Report the ids kept, the ids cut with a reason each, the page count, and the fill.
+
+Cut entries to fit. Never edit wording to fit and never shrink type. The single
+bounded exception is the Technologies line and the coursework line, which may be
+selected from and reordered and may never gain an item; that is what
+`select_skills.py` does, and `skill-provenance` refuses any skill whose `used_in` is
+empty. If a cut still overflows, say which entry you would cut next and why.
+
+### 5. Write the cover letter
+Generate one whenever the posting asks for it, says optional, or is silent. Skip it
+only when the form has no upload field, and record why in `application.json`.
+
+    .venv/bin/python scripts/cover_letter.py --new "<folder>" --addressee "<name>"
+
+Then write the prose yourself; a generic letter is worse than no letter. Structure
+and length live in the scaffold and in `cover-letter-length`. Weave the posting's
+hard keywords in as prose, never as a list: it does not change an ATS score, but it
+is what makes the application findable when a recruiter searches inside the ATS.
+
+### 6. Draft outreach (see outreach/playbook.md)
+- Apply FIRST, then reach out referencing the application.
 - Pick 2-3 targets. Prefer engineers on the team or a plausible future manager over
   recruiters. A warm-referral ask ("would you be open to referring me") is a lower,
   higher-yield ask than "please hire me".
 - Find emails: `scripts/find_emails.py github --user/--repo` first (free, hits the
-  exact engineers), then `pattern` + verify. Never scrape LinkedIn directly.
-- Draft an artifact-led email and a short LinkedIn note. Save both under
-  `outreach/<Company>.md`. Lead with a specific, relevant thing the user built.
+  exact engineers). A pattern address is a GUESS and must be labelled one; never
+  present it as send-ready. Never scrape LinkedIn; emit a search string instead.
+- `.venv/bin/python scripts/outreach.py --job "<folder>"` assembles the draft into
+  `job-content/<folder>/outreach.md`. Lead with a specific thing the user built.
 
-### 6. Log it
-Append a row to jobs/tracker.csv with every field. Set a follow-up date 5-7 days out.
+### 7. Log it
+`application.json` in the job folder is the record. `jobs/tracker.csv` is a VIEW over
+those records: regenerate it with `make tracker`, never edit it. When the user
+confirms a send, `scripts/application.py --sent "<folder>"` stamps `sent_at` and sets
+the follow-up date; `make due` lists what is due. `followup-window` enforces the 5 to
+7 day window against `sent_at`.
 
 ## Autonomy boundary (important)
 Automate everything up to the moment of submission and sending. Do NOT auto-submit
 applications or auto-send emails. Reasons: application portals (Workday/Greenhouse/
 Lever/Ashby) are heterogeneous and often have custom questions; auto-submit is
 fragile and can flag the user's accounts; and a human glance keeps quality high on
-materials that represent him. Deliverable per job = resume PDF + filled draft answers
-+ outreach drafts, staged and ready. the user reviews and hits submit/send.
+materials that represent him. Deliverable per job = one `job-content/` folder holding
+the rendered resume and cover letter, the outreach draft, the fetched posting, and
+the application record, all gated. the user reviews and hits submit/send.
+
+There is also no candidate-side apply API to build against. Greenhouse's job board
+read endpoints are public, which is what `fetch_jd.py` uses; its apply endpoint
+authenticates with the employer's own key, and Workday's recruiting API is OAuth
+scoped to the employer tenant. Browser automation against a careers form is the only
+remaining route, it violates most sites' terms, it risks the candidacy, and it cannot
+be tested without submitting real applications. Do not build it.
 
 ## Quick reference
+- Decisions already made: docs/SESSION-BRIEF.md   (read before relitigating one)
 - Read a JD: scripts/fetch_jd.py <url>     (Greenhouse/Lever/Ashby/Workday + fallbacks)
-- Master content: content/portfolio.yaml   (keep it current as projects evolve)
-- Resume source: templates/master-resume.tex   (cut with scripts/cut_resume.py)
-- Render: pdflatex, pinned in writing-rules.toml and asserted by the gate
-- Emails: scripts/find_emails.py            (set GITHUB_TOKEN to raise rate limits; HUNTER_API_KEY to verify)
-- Tracker: jobs/tracker.csv
+- Master content: content/portfolio.yaml   (selection library and skills bank, not a
+  resume source; keep it current as projects evolve)
+- Resume source: templates/master-resume.tex   (cut with scripts/cut_resume.py --fit)
+- Skills line: scripts/select_skills.py    (bank + used_in provenance + measured cap)
+- Cover letter: scripts/cover_letter.py    (scaffold and word count; prose is yours)
+- Render and check: scripts/apply_gate.py --run --job "<folder>"
+- Renderer: pdflatex, pinned in writing-rules.toml and asserted by the gate
+- Emails: scripts/find_emails.py           (GITHUB_TOKEN raises rate limits;
+  HUNTER_API_KEY would enable verification and is NOT set, so pattern addresses are
+  guesses and must be labelled as such)
+- Outreach draft: scripts/outreach.py --job "<folder>"
+- Records: job-content/<folder>/application.json; `make tracker` regenerates the view
+- Follow-ups due: make due
+- Suites: make lint, make controls, make paths, tests/gate_control.py
+- Rules: writing-rules.toml (canonical), WRITING-RULES.md (generated, never edit)
 - Outreach patterns: outreach/playbook.md

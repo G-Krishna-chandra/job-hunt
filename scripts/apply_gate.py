@@ -125,6 +125,27 @@ def check_registry_covers_job_folder(cfg):
     return []
 
 
+def check_registry_is_unique(cfg):
+    """No pattern registered twice.
+
+    resumes/*.tex was registered identically at two places for a while. It was
+    harmless, because the first match wins and both said the same thing, and it is
+    exactly the duplication this config exists to remove: two entries for one
+    artifact are two places to edit and one place to forget.
+    """
+    seen, dupes = {}, []
+    for entry in cfg.get("artifacts", {}).get("registry", []):
+        pattern = entry["pattern"]
+        if pattern in seen:
+            dupes.append(pattern)
+        seen[pattern] = entry
+    if dupes:
+        return ["unregistered-artifact  writing-rules.toml registers these patterns "
+                "more than once:\n      " + "\n      ".join(sorted(set(dupes))) +
+                "\n      One artifact, one entry."]
+    return []
+
+
 def check_registry(cfg, produced):
     """Fail closed: anything this run wrote must be a registered artifact."""
     registry = cfg.get("artifacts", {}).get("registry", [])
@@ -305,6 +326,7 @@ def gate(args):
     if not produced:
         print("  (none)")
 
+    refusals += check_registry_is_unique(cfg)
     refusals += check_registry_covers_job_folder(cfg)
     reg_findings, scoped = check_registry(cfg, produced)
     refusals += reg_findings

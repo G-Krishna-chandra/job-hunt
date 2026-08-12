@@ -1047,6 +1047,65 @@ def _sources(rule):
     return ", ".join(out)
 
 
+CITATION_RE = re.compile(
+    r'\{\s*file\s*=\s*"([^"]+)"\s*,\s*line\s*=\s*(\d+)\s*,\s*quote\s*=\s*'
+    r'"((?:[^"\\]|\\.)*)"\s*\}')
+
+
+def refresh_citations(cfg):
+    """Re-find each citation's quote in its file and rewrite the line number.
+
+    Every edit to a cited file shifts the lines below it, and stale-citation then
+    fires on citations that are correct in substance and wrong in arithmetic. Doing
+    that arithmetic by hand is precisely what the check exists to replace, so it is
+    done here instead.
+
+    Rewriting is keyed on the citation's own text, matched as a whole triple, not on
+    its file and line. Two citations that happened to share a file and a line were
+    otherwise indistinguishable, and the first one found was rewritten twice while
+    the second kept a number that was already wrong.
+
+    The QUOTE is the anchor and is never changed. If a quote no longer appears
+    anywhere in its file, that is a real finding about the citation, not arithmetic,
+    and this refuses to paper over it.
+    """
+    config_path = cfg["_path"]
+    base = os.path.dirname(config_path)
+    text = open(config_path, encoding="utf-8").read()
+    moved, unfindable = [], []
+
+    def rewrite(m):
+        rel, old, quote = m.group(1), int(m.group(2)), m.group(3)
+        target = os.path.join(base, rel)
+        if not os.path.exists(target):
+            unfindable.append((rel, old, quote, "file does not exist"))
+            return m.group(0)
+        needle = quote.replace('\\"', '"').replace("\\\\", "\\")
+        hits = [i for i, l in enumerate(read_lines(target), 1) if needle in l]
+        if not hits:
+            unfindable.append((rel, old, quote, "quote is gone"))
+            return m.group(0)
+        new_line = old if old in hits else hits[0]
+        if new_line != old:
+            moved.append((rel, old, new_line))
+        return m.group(0).replace(f"line = {old}", f"line = {new_line}", 1)
+
+    updated = CITATION_RE.sub(rewrite, text)
+    if moved:
+        with open(config_path, "w", encoding="utf-8") as f:
+            f.write(updated)
+    for rel, old, new_line in moved:
+        print(f"  {rel}:{old} -> :{new_line}")
+    print(f"{len(moved)} citation(s) moved")
+    if unfindable:
+        print(f"\n{len(unfindable)} citation(s) this cannot fix by arithmetic. These "
+              f"are real findings\nabout the citation and are left for you:")
+        for rel, old, quote, why in unfindable:
+            print(f"  {rel}:{old} {why}: {quote!r}")
+        return 1
+    return 0
+
+
 def render_manifest(cfg):
     meta = cfg.get("meta", {})
     rules = cfg.get("rules", [])
@@ -1166,6 +1225,11 @@ def main():
                          "hook pipes `git diff -z` straight in rather than letting a "
                          "shell word split them")
     ap.add_argument("--manifest", action="store_true", help="regenerate the manifest")
+    ap.add_argument("--refresh-citations", action="store_true",
+                    help="re-find every citation's quote and rewrite its line number. "
+                         "Editing a cited file shifts every line below the edit, and "
+                         "hand recomputing them is what stale-citation exists to "
+                         "replace")
     ap.add_argument("--quiet", action="store_true", help="findings only, no summary")
     ap.add_argument("--respect-exclusions", action="store_true",
                     help="apply scan.exclude_paths to --paths too; the pre-commit "
@@ -1183,6 +1247,8 @@ def main():
     try:
         cfg = load_config(root)
         verify_register(cfg)
+        if args.refresh_citations:
+            return refresh_citations(cfg)
         if args.manifest:
             out = os.path.join(ROOT, cfg.get("meta", {}).get("manifest", "WRITING-RULES.md"))
             with open(out, "w", encoding="utf-8") as f:
