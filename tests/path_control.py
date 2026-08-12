@@ -61,6 +61,18 @@ def main():
     job.ensure()
 
     try:
+        # A posting, so skill selection can run. A cut that skips selection carries
+        # the master's full superset, which includes the bank entries whose used_in
+        # is empty, and skill-provenance refuses it. That is the rule working: an
+        # unselected cut is not a shippable resume.
+        with open(job.jd, "w", encoding="utf-8") as f:
+            f.write("We need Python, C++, and Docker for distributed inference "
+                    "serving with vLLM.\n")
+        skills = subprocess.run(
+            [PY, os.path.join(ROOT, "scripts", "select_skills.py"),
+             "--job", name, "--prefer", "systems_ml,languages,infrastructure,data"],
+            capture_output=True, text=True, cwd=ROOT).stdout.strip()
+
         # 1. the cutter writes to a path holding a space, a comma, an apostrophe,
         #    parentheses, and an ampersand
         proc = subprocess.run(
@@ -68,6 +80,7 @@ def main():
              # The set --fit chooses for a real posting, so the fixture clears the
              # fill floor. A thinner cut fails on fill and buries the path result.
              "--keep", "rite,satven,mlcompiler,hackmarket,technologies",
+             "--skills", skills,
              "--out", job.resume_tex],
             capture_output=True, text=True, cwd=ROOT)
         wrote = os.path.exists(job.resume_tex) and os.path.getsize(job.resume_tex) > 0
