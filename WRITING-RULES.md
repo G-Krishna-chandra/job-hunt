@@ -2,7 +2,7 @@
 
 Generated from `writing-rules.toml` by `scripts/lint_writing.py --manifest`. Do not hand edit: hand maintaining this file would reintroduce the drift the config exists to remove.
 
-Config last updated 2026-08-10. 21 rules enforced, 14 declared and not enforced.
+Config last updated 2026-08-12. 21 rules enforced, 14 declared and not enforced.
 
 ## Enforced
 

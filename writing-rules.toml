@@ -12,7 +12,7 @@
 # =============================================================================
 
 [meta]
-updated = "2026-08-10"
+updated = "2026-08-12"
 enforcer = "scripts/lint_writing.py"
 manifest = "WRITING-RULES.md"
 
