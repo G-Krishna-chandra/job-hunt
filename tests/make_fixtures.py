@@ -249,6 +249,42 @@ def main():
           '    { "name": "Guessed Person", "email": "c@d.com" }\n'
           '  ] }\n}\n')
 
+    # --- letter-resume-consistency: the Dynamo Docker case, reproduced ----------
+    # The letter names two bank skills. Metal is on the resume's Technologies line
+    # and must not fire. Docker is not, which is exactly the contradiction found in
+    # the real Dynamo folder: the letter cited Docker as the adjacent evidence for
+    # not having Kubernetes while the tailored line had dropped Docker to fit.
+    write("letter_consistency/writing-rules.toml", (
+        "[meta]\n"
+        'updated = "2026-08-12"\n'
+        "\n"
+        "[skills]\n"
+        'bank = "skills_bank"\n'
+        "\n"
+        "[artifacts]\n"
+        'portfolio = "content/portfolio.yaml"\n'
+        'resume_data_glob = "job-content/*/resume.tex"\n'
+        "\n"
+        "[job_folder]\n"
+        'root = "job-content"\n'
+        'resume_tex = "resume.tex"\n'
+        'cover_tex = "letter.tex"\n'
+    ))
+    write("letter_consistency/content/portfolio.yaml", (
+        "skills_bank:\n"
+        '  - { name: "Metal", used_in: [mlcompiler] }\n'
+        '  - { name: "Docker", used_in: [rite] }\n'
+    ))
+    write("letter_consistency/job-content/Probe - Engineer/resume.tex", (
+        "\\textbf{Languages, Technologies \\& Frameworks:} Metal\n"
+    ))
+    write("letter_consistency/job-content/Probe - Engineer/letter.tex", (
+        "%% BODY START\n"
+        "I wrote Metal compute kernels for the quantized matmul path.\n"
+        "My container experience is Docker rather than anything orchestrated.\n"
+        "%% BODY END\n"
+    ))
+
     # --- path safety: a job name carrying every character that breaks a shell --
     # Not a mini repo for the linter. tests/path_control.py drives the real cutter,
     # the real renderer, and the real gate against this name. A comma, an

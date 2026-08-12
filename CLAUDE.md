@@ -94,7 +94,9 @@ For selection reasoning, from content/portfolio.yaml pull:
   secondary. Prefer depth over breadth. Use the matching per-tag bullets.
 - Skills: run `scripts/select_skills.py`, which does this mechanically from the
   `skills_bank` in content/portfolio.yaml. It takes the intersection with the JD's
-  keywords, orders those first, and fills to a measured character cap. A skill whose
+  keywords, orders those first, then fills with the rest by evidence, a shipped
+  skill ahead of a benchmarked one. There is no character cap: it renders and keeps
+  the largest prefix that holds one page, which is why it needs --keep. A skill whose
   `used_in` is empty CANNOT be emitted, whatever the posting asks for; that is the
   anti-stuffing rule and `skill-provenance` enforces it on the rendered file. Pass
   `--prefer` to rank the remainder, the same way `--fit` takes a `--rank`. Drop
@@ -167,6 +169,7 @@ while the document still holds one page, which is what solves the fill problem
 below. `--keep` is for reproducing a decision already made.
 
     .venv/bin/python scripts/select_skills.py --job "<folder>" \
+        --keep <the ids the cut keeps> \
         --prefer systems_ml,languages,infrastructure,data
     .venv/bin/python scripts/cut_resume.py --fit --rank <id,id,id> \
         --skills "<the line select_skills printed>" \

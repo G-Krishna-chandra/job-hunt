@@ -1,0 +1,14 @@
+[meta]
+updated = "2026-08-12"
+
+[skills]
+bank = "skills_bank"
+
+[artifacts]
+portfolio = "content/portfolio.yaml"
+resume_data_glob = "job-content/*/resume.tex"
+
+[job_folder]
+root = "job-content"
+resume_tex = "resume.tex"
+cover_tex = "letter.tex"

@@ -351,43 +351,20 @@ scope = "source"
 # at big companies. Ordering matters because recruiter search and human skim both
 # read left to right.
 #
-# cap_chars is MEASURED, not chosen, and it is a PROXY. The real constraint is how
-# many lines the payload wraps to, and character count predicts that only roughly:
-# two postings produced payloads of 160 and 170 characters and the SHORTER one
-# spilled the page, because where the words break depends on the words. So the cap is
-# set to the value that held for every case measured rather than to the largest that
-# held for one.
+# There is NO character cap any more. There was one, measured twice, and it was a
+# proxy for a wrapping constraint that it could not express: a 160 character payload
+# spilled the page while a 170 character one did not, because where the words break
+# depends on the words. scripts/select_skills.py now does what --fit does for
+# entries, adding in priority order and rendering, and keeps the largest prefix that
+# holds one page. Removing the need for the number beat tuning it.
 #
-# Measured 2026-08-12 against the fullest cut --fit produces, which sits at 101.28%
-# fill with no slack. Largest safe cap: 172 for the Dynamo posting, 166 for the path
-# control's posting. 166 holds for both. The first measurement used a repeated filler
-# token, which packs differently from real item names and gave 170; that number was
-# wrong for exactly the reason above, and this one is measured on real bank content.
-#
-# The cap is a first bound, not the authority. The gate renders the tailored file and
-# refuses on the page count, so a payload that wraps badly is caught there rather
-# than shipped. If a posting is refused for spilling, lower this and re-measure; do
-# not raise it because one posting happened to fit.
-#
-# It also happens to be about two rendered lines, which is the other half of the
-# point: a skills section running four or five lines reads as stuffing to a human
-# even when every item is true, and it dilutes the items that matter.
+# Ordering, in full: the posting's own keywords first, because the reader asked for
+# them. Then the remainder with evidence as the primary key, so a shipped thing
+# outranks a benchmarked one, and the operator's group preference second. Evidence
+# outranks the group preference because the group preference is a guess about
+# relevance and evidence is a fact about the work.
 # ---------------------------------------------------------------------------
-# ---------------------------------------------------------------------------
-# Outreach. Apply first, then reach out referencing the application.
-#
-# verification_values is the vocabulary a target's provenance may use. "confirmed"
-# means the address came from a source that IS the address, such as the author field
-# of a public commit. A corporate pattern guess is never confirmed by being
-# plausible, and unlabelled it sits in a table looking exactly like a real one.
-# ---------------------------------------------------------------------------
-[outreach]
-followup_min_days = 5
-followup_max_days = 7
-verification_values = ["confirmed", "hunter verified", "hunter rejected", "unverified guess"]
-
 [skills]
-cap_chars = 166
 bank = "skills_bank"
 
 [cover_letter]
@@ -508,7 +485,7 @@ id = "placeholder-marker"
 status = "enforced"
 title = "No CONFIRM or unresolved marker survives into a generated artifact"
 sources = [
-  { file = "CLAUDE.md", line = 101, quote = "blocks an unresolved" },
+  { file = "CLAUDE.md", line = 103, quote = "blocks an unresolved" },
 ]
 note = "The trailing question mark form of this rule is checked in resume data YAML only, not in prose, where question marks are ordinary."
 
@@ -526,9 +503,18 @@ id = "resume-one-page"
 status = "enforced"
 title = "A rendered resume is one page"
 sources = [
-  { file = "CLAUDE.md", line = 176, quote = "One page is the CEILING" },
+  { file = "CLAUDE.md", line = 179, quote = "One page is the CEILING" },
   { file = ".claude/commands/apply.md", line = 31, quote = "checks the page count and the fill" },
 ]
+
+[[rules]]
+id = "letter-resume-consistency"
+status = "enforced"
+title = "A technology named in a cover letter is on that resume's Technologies line"
+sources = [
+  { note = "measured, not stated: the Dynamo letter cited Docker as the adjacent evidence for not having Kubernetes while the tailored line in the same folder had dropped Docker to fit" },
+]
+note = "Two artifacts in one envelope disagreeing is worse than either being thin. Scoped to names in the skills bank, which is the only definition of a technology this repo has that is not a guess; a word the bank does not know is bounded by reframe-vocabulary instead. The limit worth stating: it cannot tell \"I have not used X\" from \"I used X\", so a bank skill named in a letter as ABSENT would be wrongly required on the line. The Kubernetes sentence escapes only because Kubernetes is not in the bank. If that case arises the pragma is the answer, not deleting the sentence."
 
 [[rules]]
 id = "skill-provenance"
@@ -804,7 +790,7 @@ id = "no-auto-send"
 status = "declared"
 title = "Never auto-submit an application or auto-send an email"
 sources = [
-  { file = "CLAUDE.md", line = 226, quote = "Automate everything up to the moment of submissi" },
+  { file = "CLAUDE.md", line = 229, quote = "Automate everything up to the moment of submissi" },
   { file = ".claude/commands/apply.md", line = 53, quote = "Do NOT submit the application or send anything." },
 ]
 reason = "A property of operator behaviour, not of file contents."
@@ -814,6 +800,6 @@ id = "honest-commits"
 status = "declared"
 title = "Never fake or backdate commit history"
 sources = [
-  { file = "CLAUDE.md", line = 145, quote = "backdate commit history; the honest fix for the" },
+  { file = "CLAUDE.md", line = 147, quote = "backdate commit history; the honest fix for the" },
 ]
 reason = "A property of how commits are made, not of file contents."

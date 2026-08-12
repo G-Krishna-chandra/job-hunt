@@ -1,0 +1,3 @@
+skills_bank:
+  - { name: "Metal", used_in: [mlcompiler] }
+  - { name: "Docker", used_in: [rite] }

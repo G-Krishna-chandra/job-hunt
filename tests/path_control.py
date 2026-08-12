@@ -70,7 +70,11 @@ def main():
                     "serving with vLLM.\n")
         skills = subprocess.run(
             [PY, os.path.join(ROOT, "scripts", "select_skills.py"),
-             "--job", name, "--prefer", "systems_ml,languages,infrastructure,data"],
+             "--job", name,
+             # The line is fitted by rendering against the cut, so the selector has
+             # to be told which entries the cut keeps.
+             "--keep", "rite,satven,mlcompiler,hackmarket,technologies",
+             "--prefer", "systems_ml,languages,infrastructure,data"],
             capture_output=True, text=True, cwd=ROOT).stdout.strip()
 
         # 1. the cutter writes to a path holding a space, a comma, an apostrophe,

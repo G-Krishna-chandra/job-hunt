@@ -796,6 +796,91 @@ def check_contact_verification(root, cfg):
     return findings
 
 
+def _technologies_payload(tex_path):
+    """The Technologies line's items from a tailored resume. -> set of lowercase names"""
+    names = set()
+    for line in read_lines(tex_path):
+        m = SKILLS_LINE_RE.search(re.sub(r"(?<!\\)%.*$", "", line))
+        if not m:
+            continue
+        payload = re.sub(r"\\\\", ",", m.group(1))
+        payload = re.sub(r"\\textbf\{[^}]*\}", ",", payload)
+        for raw in payload.split(","):
+            name = raw.replace("\\&", "&").strip(" .{}\\")
+            if len(name) > 1:
+                names.add(name.lower())
+    return names
+
+
+def check_letter_resume_consistency(root, cfg):
+    """A technology named in a cover letter appears on that resume's Technologies line.
+
+    Two artifacts in one envelope disagreeing is worse than either being thin. The
+    live case: the Dynamo letter cited Docker as the adjacent evidence for not having
+    Kubernetes, while the tailored line in the same folder had dropped Docker to fit.
+    A reader opening both sees a claim the resume does not support.
+
+    Scoped to names in the skills bank, which is the only definition of "a
+    technology" this repo has that is not a guess. A word the bank does not know is
+    not checked here; reframe-vocabulary is what bounds those.
+
+    The limit worth stating: this cannot tell "I have not used X" from "I used X". A
+    bank skill named in a letter as ABSENT would be wrongly required on the line. The
+    Kubernetes sentence escapes only because Kubernetes is not in the bank. If that
+    case ever arises, the pragma is the answer, not deleting the sentence.
+    """
+    jf = cfg.get("job_folder", {})
+    skills_cfg = cfg.get("skills", {})
+    bank_key = skills_cfg.get("bank")
+    if not (jf and bank_key):
+        return []
+    portfolio = os.path.join(root, cfg.get("artifacts", {}).get(
+        "portfolio", "content/portfolio.yaml"))
+    if not os.path.exists(portfolio):
+        return []
+    bank = [e["name"] for e in (_load_yaml(portfolio).get(bank_key) or [])
+            if isinstance(e, dict) and e.get("name")]
+
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import cover_letter
+    findings = []
+    root_dir = os.path.join(root, jf.get("root", "job-content"))
+    for folder in sorted(glob.glob(os.path.join(root_dir, "*"))):
+        letter = os.path.join(folder, jf.get("cover_tex", ""))
+        resume = os.path.join(folder, jf.get("resume_tex", ""))
+        if not (os.path.exists(letter) and os.path.exists(resume)):
+            continue
+        try:
+            body = cover_letter.body_text(letter).lower()
+        except SystemExit:
+            continue                       # cover-letter-length reports that one
+        on_resume = _technologies_payload(resume)
+        lines = read_lines(letter)
+        allowed, _ = parse_pragmas(lines, letter)
+        found = []
+        # The boundary class has to include the identifier punctuation, or the
+        # single letter entry "C" matches inside "C++17" and reports a technology
+        # the letter never named.
+        edge = r"[A-Za-z0-9+#._-]"
+        for name in bank:
+            low = name.lower()
+            if not re.search(rf"(?<!{edge}){re.escape(low)}(?!{edge})", body):
+                continue
+            if low in on_resume:
+                continue
+            lineno = next((i for i, l in enumerate(lines, 1)
+                           if re.search(rf"(?<!{edge}){re.escape(low)}(?!{edge})",
+                                        l.lower())), 1)
+            found.append(Finding(
+                "letter-resume-consistency", letter, lineno, 1,
+                f'"{name}" is named in this cover letter and is not on the '
+                f"Technologies line of the resume sent with it; the two artifacts in "
+                f"one envelope must not disagree",
+            ))
+        findings += suppress(found, allowed)
+    return findings
+
+
 def check_cover_letter_length(root, cfg):
     """A cover letter's body sits inside a word range.
 
@@ -964,6 +1049,7 @@ IMPLEMENTED = {
     "tex-markup-shorthand",
     "stale-citation", "reframe-vocabulary", "cover-letter-length",
     "skill-provenance", "followup-window", "contact-verification",
+    "letter-resume-consistency",
 }
 
 
@@ -1007,7 +1093,7 @@ def lint(root, cfg, paths=None):
                       check_rule_file_wiring, check_tex_markup_shorthands,
                       check_reframe_vocabulary, check_cover_letter_length,
                       check_skill_provenance, check_followup_window,
-                      check_contact_verification):
+                      check_contact_verification, check_letter_resume_consistency):
             findings += [f for f in check(root, cfg)
                          if os.path.abspath(f.path) in wanted]
         return findings
@@ -1025,6 +1111,7 @@ def lint(root, cfg, paths=None):
     findings += check_skill_provenance(root, cfg)
     findings += check_followup_window(root, cfg)
     findings += check_contact_verification(root, cfg)
+    findings += check_letter_resume_consistency(root, cfg)
     findings += check_citations(root, cfg)
     for pdf in _pipeline_pdfs(root, cfg):
         findings += check_pdf(pdf, cfg)

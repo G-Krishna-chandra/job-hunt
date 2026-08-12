@@ -63,6 +63,9 @@ CONTROLS = {
     "followup-window":      [(["--root", f"{FIX}/followup"], 2)],
     # line 4 is the target with no verification field
     "contact-verification": [(["--root", f"{FIX}/verification"], 4)],
+    # line 2 names a skill that IS on the line and must not fire; line 3 names one
+    # that is not, which is the Dynamo Docker contradiction reproduced
+    "letter-resume-consistency": [(["--root", f"{FIX}/letter_consistency"], 3)],
     "skill-provenance":     [(["--root", f"{FIX}/skill_provenance"], 3)],
     "cover-letter-length":  [(["--root", f"{FIX}/cover_letter_length"], 1)],
 }

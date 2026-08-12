@@ -68,11 +68,13 @@ def matches(skill_name, keywords):
     return bool(parts) and all(p in keywords for p in parts)
 
 
-def select(bank, jd_text, cap_chars, grouped=False, prefer=None):
-    """-> (emitted, trace, rejected_empty)
+def ordered_candidates(bank, jd_text, prefer=None):
+    """The full ordered candidate list, longest first. -> (ordered, hit, blocked)
 
-    Ordering: the posting's own keywords first, in bank order, then the rest, until
-    the character cap. Blocked skills never enter, whether the posting asks or not.
+    Order is the whole judgment: the posting's own keywords first, then the
+    remainder by the operator's group preference, and within that a shipped skill
+    ahead of a benchmarked one. How MANY of them fit is not decided here, because
+    character count cannot answer it. See fit_by_render.
     """
     keywords = jd_keywords(jd_text)
     usable, blocked = [], []
@@ -85,50 +87,80 @@ def select(bank, jd_text, cap_chars, grouped=False, prefer=None):
     # order. Which of two true skills is worth more to a given reader is a judgment,
     # so it is made explicitly per posting, the same way --fit takes a --rank, rather
     # than guessed from a weight baked into the bank.
-    if prefer:
-        rank = {g: i for i, g in enumerate(prefer)}
-        rest.sort(key=lambda s: rank.get(s.get("group", "other"), len(rank)))
+    # Among the remainder, a shipped thing outranks a benchmarked one. LangChain and
+    # LlamaIndex displaced Docker and Redis on a posting whose JD names none of the
+    # four, which put two things the user evaluated ahead of two things he shipped.
+    # This never reorders a JD keyword: a posting that names an evaluated skill still
+    # gets it first, because the reader asked for it.
+    evidence_rank = {"production": 0, "evaluated": 1}
+    # Evidence is the PRIMARY key here, ahead of the group preference. A shipped
+    # thing beats a benchmarked one even when the benchmarked one sits in the group
+    # this posting cares about most, because the group preference is a guess about
+    # relevance and evidence is a fact about the work.
+    rank = {g: i for i, g in enumerate(prefer)} if prefer else {}
+    rest.sort(key=lambda s: (evidence_rank.get(s.get("evidence", "production"), 1),
+                             rank.get(s.get("group", "other"), len(rank))))
     ordered = hit + rest
+    return ordered, hit, blocked
 
-    emitted, trace = [], []
-    if grouped:
-        # Groups keep their internal ordering, and a group leads if any of its
-        # members matched the posting.
-        by_group = {}
-        for s in ordered:
-            by_group.setdefault(s.get("group", "other"), []).append(s)
-        lead = [g for g, _l in GROUP_ORDER
-                if any(s in hit for s in by_group.get(g, []))]
-        order = lead + [g for g, _l in GROUP_ORDER if g not in lead]
-        length = 0
-        for g in order:
-            members = by_group.get(g, [])
-            if not members:
-                continue
-            label = dict(GROUP_ORDER).get(g, g)
-            taken = []
-            for s in members:
-                cost = len(s["name"]) + 2
-                if length + cost > cap_chars:
-                    continue
-                taken.append(s)
-                length += cost
-                trace.append((s, s in hit))
-            if taken:
-                length += len(label) + 2
-                emitted.append((label, [s["name"] for s in taken]))
-        return emitted, trace, blocked
 
-    length = 0
-    flat = []
-    for s in ordered:
-        cost = len(s["name"]) + 2
-        if length + cost > cap_chars:
-            continue
-        flat.append(s["name"])
-        length += cost
-        trace.append((s, s in hit))
-    return [(None, flat)], trace, blocked
+def emit(ordered, hit, count, grouped=False):
+    """The first `count` candidates, as (label, [names]) groups plus a trace."""
+    taken = ordered[:count]
+    trace = [(s, s in hit) for s in taken]
+    if not grouped:
+        return [(None, [s["name"] for s in taken])], trace
+    by_group = {}
+    for s in taken:
+        by_group.setdefault(s.get("group", "other"), []).append(s)
+    lead = [g for g, _l in GROUP_ORDER if any(s in hit for s in by_group.get(g, []))]
+    order = lead + [g for g, _l in GROUP_ORDER if g not in lead]
+    out = []
+    for g in order:
+        members = by_group.get(g, [])
+        if members:
+            out.append((dict(GROUP_ORDER).get(g, g), [s["name"] for s in members]))
+    return out, trace
+
+
+def fit_by_render(ordered, hit, keep_ids, grouped=False, max_pages=1):
+    """The largest prefix of `ordered` that still renders to one page. -> count
+
+    The same move --fit makes for entries, for the same reason. A character cap was
+    a proxy for a wrapping constraint and the proxy failed in the only way that
+    matters: a 160 character payload spilled the page while a 170 character one did
+    not, because where the words break depends on the words. So this renders instead
+    of estimating, and there is no number left to tune.
+
+    Binary search rather than growing one at a time, because the predicate is
+    monotone: adding an item to the line never makes the document shorter. Five
+    renders instead of twenty.
+    """
+    import cut_resume
+    lines = open(os.path.join(ROOT, "templates", "master-resume.tex"),
+                 encoding="utf-8").read().splitlines()
+    base = cut_resume.cut(lines, set(keep_ids))
+    work = os.path.join(ROOT, ".fit-work")
+
+    def fits(count):
+        emitted, _trace = emit(ordered, hit, count, grouped)
+        candidate = cut_resume.substitute(base, skills=render_line(emitted, grouped))
+        pages, _fill = cut_resume.render_and_measure(candidate, work)
+        return pages <= max_pages
+
+    if not fits(0):
+        raise SystemExit(
+            "the cut does not hold one page with NO skills line at all, so no "
+            "selection can rescue it. Cut an entry first."
+        )
+    lo, hi = 0, len(ordered)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if fits(mid):
+            lo = mid
+        else:
+            hi = mid - 1
+    return lo
 
 
 def render_line(emitted, grouped):
@@ -145,11 +177,13 @@ def render_line(emitted, grouped):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
     ap.add_argument("--job", required=True, help="job folder name under job-content/")
+    ap.add_argument("--keep", required=True,
+                    help="the entry ids this resume keeps; the line is fitted by "
+                         "rendering against that cut, so it has to know it")
     ap.add_argument("--grouped", action="store_true",
                     help="group the line by category instead of one flat list")
     ap.add_argument("--trace", action="store_true",
                     help="print the used_in provenance for every emitted skill")
-    ap.add_argument("--cap", type=int, help="override the character cap")
     ap.add_argument("--prefer",
                     help="comma separated group order for the remainder after the "
                          "posting's own keywords, e.g. systems_ml,languages")
@@ -160,31 +194,33 @@ def main():
     if not os.path.exists(job.jd):
         raise SystemExit(f"no {job.rel(job.jd)}; fetch the posting first")
     jd_text = open(job.jd, encoding="utf-8").read()
-    cfg = load_config()
-    cap = args.cap or cfg.get("skills", {}).get("cap_chars", 200)
     bank = load_portfolio().get("skills_bank", [])
-
     prefer = [g.strip() for g in (args.prefer or "").split(",") if g.strip()]
-    emitted, trace, blocked = select(bank, jd_text, cap, grouped=args.grouped,
-                                     prefer=prefer)
+    keep = [k.strip() for k in args.keep.split(",") if k.strip()]
+
+    ordered, hit, blocked = ordered_candidates(bank, jd_text, prefer=prefer)
+    count = fit_by_render(ordered, hit, keep, grouped=args.grouped)
+    emitted, trace = emit(ordered, hit, count, grouped=args.grouped)
     print(render_line(emitted, args.grouped))
 
     if args.trace:
         keywords = jd_keywords(jd_text)
-        print(f"\n  cap {cap} characters, {len(trace)} of {len(bank)} bank entries emitted")
+        print(f"\n  fitted by rendering: {count} of {len(ordered)} usable bank "
+              f"entries, the largest prefix that holds one page")
         print("\n  emitted, with provenance:")
         for s, was_hit in trace:
             mark = "JD" if was_hit else "  "
             ev = s.get("evidence", "production")
-            # Printed because the Technologies line is exempt from the
-            # evaluated/production distinction and PROSE is not. Seeing "evaluated"
-            # here is the reminder that a bullet or a letter naming this skill has
-            # to say evaluated, compared, or benchmarked.
             flag = "" if ev == "production" else f"   [{ev}: say evaluated in prose]"
             print(f"    {mark}  {s['name']:<38} used_in: "
                   f"{', '.join(s['used_in'])}{flag}")
+        dropped = ordered[count:]
+        if dropped:
+            print("\n  ranked below the fold, the page would not hold them:")
+            for s in dropped:
+                print(f"        {s['name']}")
         if blocked:
-            print("\n  blocked, used_in is empty, cannot be emitted at any cap:")
+            print("\n  blocked, used_in is empty, cannot be emitted at any length:")
             for s in blocked:
                 print(f"        {s['name']}")
         asked = sorted({w for w in keywords
