@@ -301,6 +301,18 @@ pattern = "job-content/*/application.json"
 kind = "machine readable application record; jobs/tracker.csv is a view over these"
 scope = "source"
 
+# Batch level artifacts. They sit at the top of job-content/ rather than inside a
+# job folder, because they are about the run rather than about one application.
+[[artifacts.registry]]
+pattern = "job-content/_batch-*.md"
+kind = "which postings passed the filters and, for each exclusion, why"
+scope = "source"
+
+[[artifacts.registry]]
+pattern = "job-content/_send-queue.md"
+kind = "paced send order across the LinkedIn and email tracks"
+scope = "source"
+
 [[artifacts.registry]]
 pattern = "jobs/tracker.csv"
 kind = "application tracker, generated from the application.json files"
