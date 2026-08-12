@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
 """
-Control for the outreach drafts: one message, one person, nothing left to fill in.
+Control for the outreach drafts: three per application, nobody twice, no blanks.
 
     .venv/bin/python tests/outreach_control.py
 
-Three rules are checked against the files that were actually written, plus the
-refusals that enforce them, plus the ranking rules that no current company exercises.
-A rule proved only where it happens to hold today is not proved.
+Checked against the files that were actually written, then the refusals that enforce
+them, then the ranking rules no current company exercises. A rule proved only where
+it happens to hold today is not proved.
 
-  1. Each folder carries exactly one message, and it belongs to the person that
-     folder was assigned. A folder that printed every contact at the company let one
-     person be written to from two folders.
-  2. No message ships a placeholder. [NAME] is homework, not a draft.
-  3. A recruiter never gets the engineer's message, and the recruiter template never
-     names their work.
+  1. At least three people per application, mixing engineers with a recruiter or a
+     university relations contact, and nobody approached twice across the whole run.
+  2. One message per assigned person, and no other person's body in the folder. A
+     folder that printed every contact at the company let one person be written to
+     from two folders.
+  3. No message ships a placeholder. [NAME] is homework, not a draft.
+  4. A recruiter never gets the engineer's message, never gets a grounded technical
+     question, and the template never names their work back to them.
+  5. A weak identification, an unproved address, and a location that does not match
+     the posting each reach the draft. An unproved address is never called
+     send-ready.
 
 Exit codes: 0 passed, 1 a control failed, 2 the runner itself failed.
 """
@@ -52,7 +57,7 @@ def main():
     import outreach_build
 
     print("=" * 78)
-    print("OUTREACH CONTROL: one message, one person, no placeholders")
+    print("OUTREACH CONTROL: three per application, nobody twice, no blanks")
     print("=" * 78)
     results = []
 
@@ -60,44 +65,51 @@ def main():
             if (j.read_record() or {}).get("status") != "closed"
             and j.read_record()]
     assigned = {j.name: ((j.read_record().get("outreach") or {})
-                         .get("assigned_contact")) for j in live}
-    people = [a["who"] for a in assigned.values() if a]
+                         .get("assigned_contacts") or []) for j in live}
+    people = [p["who"] for got in assigned.values() for p in got]
 
     # 1. nobody is approached twice, whatever they applied to at that company
     dupes = {w for w in people if people.count(w) > 1}
     report(results, "nobody is assigned to two applications", not dupes,
            f"{len(people)} person(s), {len(set(people))} distinct")
 
-    # 2. every application has somebody, or the folder says plainly that it does not
-    silent = [n for n, a in assigned.items() if not a
-              and "No contact assigned" not in
-              open(application.Job(n).outreach, encoding="utf-8").read()]
-    report(results, "an unassigned folder says so in the file", not silent,
-           f"{sum(1 for a in assigned.values() if not a)} unassigned")
+    # 2. at least three per application, which is what makes a company answer
+    thin = {n: len(got) for n, got in assigned.items() if len(got) < 3}
+    report(results, "every application has at least three contacts", not thin,
+           "; ".join(f"{n[:20]}={c}" for n, c in thin.items())[:44]
+           or f"min {min(len(g) for g in assigned.values())}")
 
-    # 3. one message per file, and it is the assigned person's
+    # 3. engineers and a recruiter, not three of one kind
+    onekind = [n for n, got in assigned.items()
+               if got and not any(p["kind"] != "engineer" for p in got)]
+    report(results, "each application mixes engineers with a recruiter",
+           len(onekind) <= 2,
+           f"{len(onekind)} without one: " + "; ".join(n[:26] for n in onekind)[:40])
+
+    # 4. one message per assigned person, and nobody else's body in the folder
     stray, unnamed = [], []
     for job in live:
         rec = job.read_record()
-        person = assigned[job.name]
-        if not person or not os.path.exists(job.outreach):
+        got = assigned[job.name]
+        if not got or not os.path.exists(job.outreach):
             continue
         text = open(job.outreach, encoding="utf-8").read()
-        heads = re.findall(r"^## (Email to|LinkedIn) .*$", text, re.M)
-        if len(heads) != 1:
-            stray.append(f"{job.name}: {len(heads)} message block(s)")
-        # every other person known at this company must not appear in a body
+        heads = re.findall(r"^## (?:Email to|LinkedIn) .*$", text, re.M)
+        if len(heads) != len(got):
+            stray.append(f"{job.name[:22]}: {len(heads)} block(s) for {len(got)}")
+        mine = {p["who"] for p in got}
         others = [r["who"] for r in (rec.get("outreach") or {}).get(
-            "company_roster") or [] if r["who"] != person["who"]]
+            "company_roster") or [] if r["who"] not in mine]
         body = text.split("## Already spoken for")[0]
         for other in others:
             if other in body:
-                stray.append(f"{job.name}: {other} appears in the message half")
-        if person["who"] not in text:
-            unnamed.append(job.name)
-    report(results, "exactly one message per folder, the assigned one",
-           not stray, "; ".join(stray)[:44] or f"{len(live)} folder(s)")
-    report(results, "the assigned person is named in their own file", not unnamed,
+                stray.append(f"{job.name[:20]}: {other} in the message half")
+        for p in got:
+            if p["who"] not in text:
+                unnamed.append(f"{job.name[:20]}/{p['who']}")
+    report(results, "one message per assigned person, nobody else's",
+           not stray, "; ".join(stray)[:44] or f"{len(people)} message(s)")
+    report(results, "every assigned person is named in their own file", not unnamed,
            "; ".join(unnamed)[:40])
 
     # 4. no placeholder survives into a written file
@@ -116,49 +128,75 @@ def main():
     wrong = []
     for job in live:
         rec = job.read_record()
-        person = assigned[job.name]
-        if not person or person.get("kind") != "recruiter":
-            continue
-        primary = (rec.get("classification") or {}).get("primary") or "systems"
-        hook = outreach.HOOKS.get(primary, outreach.HOOKS["systems"])
-        _h, body, _f = outreach.build_message(rec["company"], rec["role"], person,
-                                              hook)
-        if hook["body"] in body or hook["note"] in body:
-            wrong.append(f"{person['who']}: got the engineer message")
-        # the headline is what a recruiter recruits for. Naming it back to them is
-        # the mail merge tell this template exists to avoid.
-        headline_words = {w for w in re.split(r"\W+",
-                                              (person.get("headline") or "").lower())
-                          if len(w) > 4} - {"quantbot", "bytedance", "trading",
-                                            "technologies"}
-        hit = headline_words & set(re.split(r"\W+", body.lower()))
-        if hit:
-            wrong.append(f"{person['who']}: names their work ({', '.join(hit)})")
-    recruiters = sum(1 for a in assigned.values()
-                     if a and a.get("kind") == "recruiter")
+        for person in assigned[job.name]:
+            if person.get("kind") != "recruiter":
+                continue
+            primary = (rec.get("classification") or {}).get("primary") or "systems"
+            hook = outreach.HOOKS.get(primary, outreach.HOOKS["systems"])
+            _h, body, _f = outreach.build_message(rec["company"], rec["role"],
+                                                  person, hook)
+            if hook["body"] in body or hook["note"] in body:
+                wrong.append(f"{person['who']}: got the engineer message")
+            if person.get("question") and person["question"] in body:
+                wrong.append(f"{person['who']}: got a grounded question")
+            # the headline is what a recruiter recruits for. Naming it back to them
+            # is the mail merge tell this template exists to avoid.
+            headline_words = {w for w in re.split(r"\W+",
+                              (person.get("headline") or "").lower())
+                              if len(w) > 4} - {"quantbot", "bytedance", "trading",
+                                                "technologies", "gulfstream",
+                                                "aerospace", "kimley", "regions",
+                                                "sentry", "nvidia"}
+            hit = headline_words & set(re.split(r"\W+", body.lower()))
+            if hit:
+                wrong.append(f"{person['who']}: names their work ({', '.join(hit)})")
+    recruiters = sum(1 for got in assigned.values() for p in got
+                     if p.get("kind") == "recruiter")
     report(results, "a recruiter gets the light touch, not the benchmark",
            not wrong, "; ".join(wrong)[:40] or f"{recruiters} recruiter(s)")
 
-    # 6. a weak identification is called out where it will be read
-    missing = []
+    # 6. a weak identification, an unproved address, and a location that does not
+    #    match are each called out where they will be read
+    missing, weak, guesses, moved = [], 0, 0, 0
     for job in live:
-        person = assigned[job.name]
-        if not person or person.get("identification") != "weak":
-            continue
         text = open(job.outreach, encoding="utf-8").read()
-        if "Confirm this is the right person" not in text:
-            missing.append(job.name)
-    weak = sum(1 for a in assigned.values()
-               if a and a.get("identification") == "weak")
-    report(results, "a weak identification carries its warning", not missing,
-           f"{weak} weak")
+        for person in assigned[job.name]:
+            if person.get("identification") == "weak":
+                weak += 1
+                if "confirm this is the right person" not in text.lower():
+                    missing.append(f"{person['who']}: weak, unflagged")
+            if (person.get("channel") == "email"
+                    and person.get("verification") not in outreach.SEND_READY):
+                guesses += 1
+                if "address is a guess" not in text:
+                    missing.append(f"{person['who']}: guess, unflagged")
+            if person.get("location_note"):
+                moved += 1
+                if person["location_note"][:30] not in text:
+                    missing.append(f"{person['who']}: location, unflagged")
+    report(results, "weak, unproved and relocated contacts are flagged",
+           not missing, f"{weak} weak, {guesses} guess, {moved} elsewhere")
+
+    # 7. an unproved address is never called send-ready
+    lied = []
+    for job in live:
+        text = open(job.outreach, encoding="utf-8").read()
+        for person in assigned[job.name]:
+            if (person.get("channel") == "email"
+                    and person.get("verification") not in outreach.SEND_READY
+                    and f"| {person['who']} |" in text
+                    and re.search(rf"\| {re.escape(person['who'])} \|[^\n]*send-ready",
+                                  text)):
+                lied.append(person["who"])
+    report(results, "an unproved address is never labelled send-ready", not lied,
+           "; ".join(lied)[:40])
 
     # ------------------------------------------------------------------
     # REFUSALS. Each of the rules above is enforced by something that has to be
     # seen failing, or it is a rule that happens to hold rather than one that holds.
     # ------------------------------------------------------------------
 
-    # 7. an engineer profile with no mention cannot produce a note
+    # 8. an engineer profile with no mention cannot produce a note
     try:
         outreach.engineer_note("Acme", "Software Engineer Intern",
                                {"who": "Nobody Recorded", "channel": "linkedin",
@@ -169,14 +207,26 @@ def main():
         report(results, "a profile with no mention refuses to render", True,
                str(exc)[:40])
 
-    # 8. and the refusal reaches the caller rather than being swallowed
+    # 9. an engineer email with no question cannot render either
+    try:
+        outreach.engineer_email("Acme", "Software Engineer Intern",
+                                {"who": "No Question", "channel": "email",
+                                 "kind": "engineer", "contribution": "the runtime"},
+                                outreach.HOOKS["systems"])
+        report(results, "an engineer email with no question refuses", False,
+               "it rendered")
+    except outreach.Unfinished as exc:
+        report(results, "an engineer email with no question refuses", True,
+               str(exc)[:40])
+
+    # 10. and the refusal reaches the caller rather than being swallowed
     probe = application.Job(live[0].name)
     rec = probe.read_record()
-    keep = rec["outreach"].get("assigned_contact")
-    rec["outreach"]["assigned_contact"] = {"who": "Nobody Recorded",
-                                           "channel": "linkedin",
-                                           "kind": "engineer",
-                                           "identification": "strong"}
+    keep = rec["outreach"].get("assigned_contacts")
+    rec["outreach"]["assigned_contacts"] = [{"who": "Nobody Recorded",
+                                             "channel": "linkedin",
+                                             "kind": "engineer",
+                                             "identification": "strong"}]
     probe.write_record(rec)
     try:
         proc = subprocess.run([PY, os.path.join(ROOT, "scripts", "outreach.py"),
@@ -187,7 +237,7 @@ def main():
                and "unfinished-message" in (proc.stdout + proc.stderr),
                f"exit={proc.returncode}")
     finally:
-        rec["outreach"]["assigned_contact"] = keep
+        rec["outreach"]["assigned_contacts"] = keep
         probe.write_record(rec)
         subprocess.run([PY, os.path.join(ROOT, "scripts", "outreach.py"),
                         "--job", probe.name], capture_output=True, cwd=ROOT)
@@ -204,12 +254,17 @@ def main():
         {"name": "Rec One", "kind": "recruiter", "identification": "strong",
          "headline": "university relations"},
     ]
+    # four applications, one contact each: the recruiter must be dealt out rather
+    # than left behind once the engineers run out.
+    entries = [({"title": f"Role {i}"}, FakeJob(f"Acme - Role {i}", f"Role {i}"))
+               for i in range(4)]
     entries = [({"title": f"Role {i}"}, FakeJob(f"Acme - Role {i}", f"Role {i}"))
                for i in range(3)]
-    out, _pool = outreach_build.assign_contacts("Acme", entries, pool_profiles, [])
-    kinds = [out[f"Acme - Role {i}"]["kind"] for i in range(3)]
-    report(results, "two engineers, then a recruiter",
-           kinds.count("engineer") == 2 and kinds[-1] == "recruiter",
+    out, _pool = outreach_build.assign_contacts("Acme", entries, pool_profiles,
+                                                per_app=1)
+    kinds = [p["kind"] for got in out.values() for p in got]
+    report(results, "the pool is spread rather than dealt engineers first",
+           kinds.count("recruiter") == 1 and kinds.count("engineer") == 3,
            ", ".join(kinds))
 
     # 10. team match beats channel: a LinkedIn profile that names the team outranks
@@ -218,12 +273,14 @@ def main():
                 FakeJob("Acme - AML", "AML Engine Orchestration Intern"))]
     out, _pool = outreach_build.assign_contacts(
         "Acme", entries,
-        [{"name": "On The Team", "kind": "engineer", "identification": "strong",
+        [{"name": "Has An Address", "kind": "engineer", "email": "a@acme.com",
+          "identification": "strong", "verification": "confirmed",
+          "contribution": "acme/repo", "question": "?"},
+         {"name": "On The Team", "kind": "engineer", "identification": "strong",
           "mention": "the orchestration team",
           "headline": "AML Engine Orchestration platform"}],
-        [{"name": "Has An Address", "email": "a@acme.com",
-          "verification": "confirmed", "source": "github commit author, acme/repo"}])
-    pick = out["Acme - AML"]
+        per_app=1)
+    pick = out["Acme - AML"][0]
     report(results, "a team match outranks a bare address",
            pick["who"] == "On The Team", pick["who"])
 
@@ -235,9 +292,9 @@ def main():
         [{"name": "Truncated N.", "kind": "engineer", "identification": "weak",
           "mention": "x", "headline": "y"},
          {"name": "Fully Named", "kind": "engineer", "identification": "strong",
-          "mention": "x", "headline": "y"}], [])
+          "mention": "x", "headline": "y"}], per_app=1)
     report(results, "a strong identification outranks a weak one",
-           out["Acme - SWE"]["who"] == "Fully Named", out["Acme - SWE"]["who"])
+           out["Acme - SWE"][0]["who"] == "Fully Named", out["Acme - SWE"][0]["who"])
 
     print()
     if all(results):

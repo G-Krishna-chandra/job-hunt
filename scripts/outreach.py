@@ -51,54 +51,60 @@ NOTE_CAP = 300
 # need to know the ceiling was the sequence slot count; she needs one sentence that
 # places the candidate. Sending her the engineer's paragraph buries the only thing
 # she can act on, which is that an application exists.
+# Two sentences of evidence: what was measured, and the one thing that was not
+# expected. The long version was a credential dump, and the detail it dumped is in
+# the repo anyway, where a reader who cares can go at their own speed.
+#
+# `note` and `short_note` are the LinkedIn forms, which live under a 300 character
+# cap. `recruiter_line` is the same work said plainly, because an Intern Program
+# Manager does not need the sequence slot count; she needs one sentence that places
+# the candidate.
 HOOKS = {
     "ai_ml": {
-        "subject": "took an 8B serving tier from 11.1 to 172.7 tok/s",
+        "subject": "serving an 8B next to a 35B MoE on one GPU",
         "note": "I took an 8B serving tier from 11.1 to 172.7 tok/s at 16-way "
                 "concurrency. The wall turned out to be the sequence slot count.",
-        "short_note": "I took an 8B serving tier from 11.1 to 172.7 tok/s at 16-way concurrency.",
+        "short_note": "I took an 8B serving tier from 11.1 to 172.7 tok/s at 16-way "
+                      "concurrency.",
         "recruiter_line": "I work on LLM inference; the last thing I did took an 8B "
                           "serving tier from 11.1 to 172.7 tokens a second.",
-        "body": ("I spent this summer benchmarking continuous batching on a DGX "
-                 "Spark. An 8B tier went from 11.1 to 172.7 tok/s at 16-way "
-                 "concurrency, measured on 40 token prompts with 128 output tokens "
-                 "while a 35B MoE served live traffic on the same GPU. The useful "
-                 "part showed up at 24 concurrent, where running sequences capped at "
-                 "16 with 8 queued and throughput dropped back. KV cache usage never "
-                 "went above 7.9 percent the whole time. The wall was the sequence "
-                 "slot count, so the next thing to change was a scheduler setting."),
+        "body": ("I spent the summer benchmarking continuous batching on a DGX "
+                 "Spark, an 8B tier serving next to a 35B MoE on the same GPU. "
+                 "Throughput went from 11.1 to 172.7 tok/s at 16-way concurrency, "
+                 "and the ceiling turned out to be the sequence slot count rather "
+                 "than memory: KV cache never went above 7.9 percent."),
     },
     "systems": {
-        "subject": "built a GGUF inference runtime in C++17",
+        "subject": "a GGUF runtime in C++17, and what profiling said",
         "note": "I built a GGUF inference runtime in C++17 with Metal kernels and a "
                 "paged KV cache, checked layer by layer against llama.cpp.",
-        "short_note": "I wrote a GGUF inference runtime in C++17, checked against llama.cpp.",
+        "short_note": "I wrote a GGUF inference runtime in C++17, checked against "
+                      "llama.cpp.",
         "recruiter_line": "I work close to the metal. I wrote an LLM inference "
                           "runtime in C++17 and checked it against llama.cpp layer "
                           "by layer.",
-        "body": ("I built an LLM inference stack from scratch in C++17. It has an "
-                 "MLIR dialect, a GGUF to MLIR emitter, Metal compute kernels for "
-                 "quantized matmul, paged flash attention, and a GPU-scatter paged KV "
-                 "cache, all checked layer by layer against llama.cpp. It runs at "
-                 "66-78 tokens per second on TinyLlama 1.1B. What I would rather talk "
-                 "about is the study I ran on top of it. Fusion and dispatch "
-                 "reduction both profiled out as negligible. Batching was the only "
-                 "lever that moved anything, 2.4x aggregate to batch 32."),
+        "body": ("I wrote an LLM inference runtime in C++17 with Metal kernels for "
+                 "quantized matmul, paged flash attention, and a GPU-scatter paged "
+                 "KV cache, checked layer by layer against llama.cpp. Then I "
+                 "profiled what actually helped: fusion and dispatch reduction were "
+                 "both negligible, and batching was the only lever that moved "
+                 "anything, 2.4x aggregate to batch 32."),
     },
     "fullstack": {
-        "subject": "shipped an API gateway on FastAPI",
+        "subject": "an API gateway where logging stays off the response path",
         "note": "I shipped a FastAPI gateway where one key authenticates every call "
                 "and usage logging is asynchronous, so responses do not wait on it.",
-        "short_note": "I shipped a FastAPI gateway where one key authenticates every call behind it.",
+        "short_note": "I shipped a FastAPI gateway where one key authenticates every "
+                      "call behind it.",
         "recruiter_line": "I build backends. The last one was a FastAPI gateway "
                           "where a single key authenticates every call behind it.",
-        "body": ("In a 4-person team I shipped an API gateway on FastAPI and Redis. A "
-                 "single key authenticates every call across the tools behind it, and "
-                 "usage logging is asynchronous, so a response returns before the "
-                 "event reaches PostgreSQL. Per-key rate limiting sits in the same "
-                 "layer. Before that I built a system at Rite Software that reads ERP "
-                 "requirement matrices and turns them into 1,778 addressable units of "
-                 "work, each one traceable back to the row it came from."),
+        "body": ("In a four-person team I shipped an API gateway on FastAPI and "
+                 "Redis, where one key authenticates every call across the tools "
+                 "behind it and usage logging is asynchronous, so a response returns "
+                 "before the event reaches PostgreSQL. Before that I built a system "
+                 "at Rite Software that turns ERP requirement matrices into 1,778 "
+                 "addressable units of work, each one traceable back to the row it "
+                 "came from."),
     },
 }
 PROOF = "Repo is github.com/example/MLcompiler."
@@ -188,39 +194,44 @@ def applied_line(company, role):
     return f"I applied for the {plain_title(role)} {kind} at {company} this week."
 
 
-def with_evidence(head, hook, tail, cap):
-    """Assemble a note that keeps the proof in it.
+def with_evidence(head, closing, hook, cap):
+    """Assemble a note that ends on the closing, whatever else has to go.
 
-    The evidence sentence is the whole reason a stranger reads past the greeting, and
-    it was the part the cap dropped: a long opening left one contact a note saying
-    only that the user had applied. So the short form is tried before the sentence is
-    given up on.
+    THE CLOSING IS BUDGETED FIRST. Assembling front to back spent the cap on the
+    evidence and dropped the last part, which left notes ending on a throughput
+    figure with nothing to accept: a stranger read a number and had no reason to
+    click. So the closing's length is reserved, the evidence is fitted into what is
+    left, and the long form gives way to the short one before it gives way to
+    nothing.
     """
-    for evidence in (hook["note"], hook["short_note"]):
-        out = assemble(head + [evidence] + tail, cap)
-        if evidence in out:
-            return out
-    return assemble(head + tail, cap)
+    room = cap - len(closing) - 1
+    for evidence in (hook["note"], hook["short_note"], None):
+        parts = head + ([evidence] if evidence else [])
+        out = assemble(parts, room)
+        if evidence is None or evidence in out:
+            return f"{out} {closing}".strip()
+    return f"{assemble(head, room)} {closing}".strip()
 
 
 def engineer_note(company, role, person, hook, cap=NOTE_CAP):
-    """A LinkedIn note to one named engineer, finished.
+    """A LinkedIn note to one named engineer, finished, ending on a reason to accept.
 
     The opening names what the profile actually showed, written as a phrase by hand
-    in content/linkedin-profiles.yaml. Splicing the raw headline in produced "I came
-    across your profile and the talent acquisition in tech at bytedance", which is a
+    in content/contacts.yaml. Splicing the raw headline in produced "I came across
+    your profile and the talent acquisition in tech at bytedance", which is a
     template slot with a job title dropped into it.
     """
     mention = (person.get("mention") or "").strip()
     if not mention:
         raise Unfinished(
             f"{person.get('who') or person.get('name')} has no `mention` in "
-            f"content/linkedin-profiles.yaml, so there is nothing true to open with. "
-            f"Write one, or take the profile out of the file.")
-    opener = (f"Hi {first_name(person)}, your profile came up while I was reading "
-              f"about {mention}.")
-    return with_evidence([opener, applied_line(company, role)], hook,
-                         ["Happy to send the repo over."], cap)
+            f"content/contacts.yaml, so there is nothing true to open with. "
+            f"Write one, or take the person out of the file.")
+    head = [f"Hi {first_name(person)}, your profile came up while I was reading "
+            f"about {mention}.",
+            applied_line(company, role)]
+    return with_evidence(head, "I can send the numbers if they are useful.",
+                         hook, cap)
 
 
 def recruiter_note(company, role, person, hook, cap=NOTE_CAP):
@@ -231,15 +242,25 @@ def recruiter_note(company, role, person, hook, cap=NOTE_CAP):
     something the reader already knows. What she can act on is that an application
     exists, roughly who sent it, and an offer that saves her a step.
     """
-    return assemble([
-        f"Hi {first_name(person)}, {applied_line(company, role)}",
-        hook["recruiter_line"],
-        "If a copy in your inbox is easier than the portal, I can send one.",
-    ], cap)
+    head = [f"Hi {first_name(person)}, {applied_line(company, role)}",
+            hook["recruiter_line"]]
+    closing = "If a copy in your inbox is easier than the portal, I can send one."
+    room = cap - len(closing) - 1
+    return f"{assemble(head, room)} {closing}".strip()
 
 
 def recruiter_email(company, role, person, hook):
-    """Short, and no artifact dump. A recruiter is not the audience for a benchmark."""
+    """Short, no benchmark, and no grounded question.
+
+    The engineer template ends on a question about the reader's own work. A recruiter
+    has no public work to ground one in, and a kernel question sent to University
+    Recruiting reads as a mistake, so this ends on the thing a recruiter can actually
+    answer: who is running the hiring. One ask, with the offer attached to it rather
+    than stacked beside it.
+
+    The full name signs a recruiter's copy, because she reads it next to an
+    application that carries the full name.
+    """
     return (
         f"Subject: Applied for {role[:56]}\n"
         f"\n"
@@ -250,7 +271,8 @@ def recruiter_email(company, role, person, hook):
         f"\n"
         f"{hook['recruiter_line']}\n"
         f"\n"
-        f"If it is useful I can send a resume straight over. Thanks for your time.\n"
+        f"Who is running hiring for this one on your side? I can send a resume "
+        f"straight over.\n"
         f"\n"
         f"Your Full Name\n"
         f"you@example.edu\n"
@@ -258,35 +280,50 @@ def recruiter_email(company, role, person, hook):
 
 
 def engineer_email(company, role, person, hook):
-    """A finished email to one engineer, with nothing left to fill in but judgment."""
-    source = person.get("source", "")
-    if "github commit author" in source:
-        repo = source.split(",")[-1].strip()
-        opener = (f"Your name came up in the {repo} commit log while I was reading "
-                  f"how the runtime side of it is put together.")
-    elif person.get("mention"):
-        opener = (f"Your profile came up while I was reading about "
-                  f"{person['mention']}.")
-    else:
+    """A finished email to one engineer, ending on one answerable question.
+
+    Four things this template refuses to do, each of them something the previous one
+    did. It does not say a name "came up in the commit log" without saying what the
+    person worked on, because naming a repo and not a contribution is a form letter
+    with a variable in it. It does not dump the whole benchmark. It does not stack a
+    meeting request on top of a referral request and escalate between them. And it
+    does not close on "assuming the work looks solid to you", which hands the reader
+    a job they did not take.
+
+    What is left is one ask, and it is a question they can answer in two sentences.
+    """
+    who = person.get("who") or person.get("name")
+    contribution = (person.get("contribution") or "").strip()
+    question = (person.get("question") or "").strip()
+    if not contribution:
         raise Unfinished(
-            f"{person.get('who') or person.get('name')} has neither a commit log to "
-            f"cite nor a `mention`, so the opening sentence would be invented.")
+            f"{who} has no `contribution` in content/contacts.yaml. Naming the repo "
+            f"without naming what they did is the line this template dropped; write "
+            f"the contribution or take the person out of the file.")
+    # Not everyone has public code. A quant fund's engineers have none at all, and
+    # claiming to have read something that does not exist is worse than saying
+    # plainly how their name was found.
+    opener = (f"I have been reading {contribution}." if person.get("read")
+              else f"Your name came up while I was looking for who works on "
+                   f"{contribution}.")
+    if not question:
+        raise Unfinished(
+            f"{who} has no `question` in content/contacts.yaml. Every email ends on "
+            f"one question the reader can answer in two sentences, and a generated "
+            f"question would be a guess about their work.")
     return (
-        f"Subject: {role[:58]} applicant, {hook['subject']}\n"
+        f"Subject: {person.get('subject') or hook['subject']}\n"
         f"\n"
         f"Hi {first_name(person)},\n"
         f"\n"
-        f"{opener}\n"
+        f"{opener} "
+        f"{applied_line(company, role)[:-1]}, which is what sent me there.\n"
         f"\n"
         f"{hook['body']}\n"
         f"\n"
-        f"I applied for the {role} position at {company} this week. Fifteen minutes "
-        f"of your time would be worth a lot to me, and a referral would be worth "
-        f"more, assuming the work looks solid to you.\n"
+        f"{question}\n"
         f"\n"
-        f"{PROOF}\n"
-        f"\n"
-        f"Your Full Name\n"
+        f"the user\n"
         f"you@example.edu\n"
     )
 
@@ -310,16 +347,7 @@ def build_message(company, role, person, hook):
             f"({len(note)} of {NOTE_CAP} char cap)", note, False)
 
 
-def message_for(record):
-    """The assigned person's finished message as one string, or "". For the workbook,
-    which links to this file rather than carrying a body in a cell."""
-    assigned = (record.get("outreach") or {}).get("assigned_contact")
-    if not assigned:
-        return ""
-    primary = (record.get("classification") or {}).get("primary") or "systems"
-    _h, body, _f = build_message(record.get("company", ""), record.get("role", ""),
-                                 assigned, HOOKS.get(primary, HOOKS["systems"]))
-    return body
+SEND_READY = ("confirmed", "verified")
 
 
 def render(job, record):
@@ -328,51 +356,72 @@ def render(job, record):
     primary = (record.get("classification") or {}).get("primary") or "systems"
     hook = HOOKS.get(primary, HOOKS["systems"])
     url, paste = linkedin_links(company, role)
-    assigned = (record.get("outreach") or {}).get("assigned_contact")
-    roster = (record.get("outreach") or {}).get("company_roster") or []
+    out_rec = record.get("outreach") or {}
+    people = out_rec.get("assigned_contacts") or []
+    roster = out_rec.get("company_roster") or []
+    mine = {p.get("who") for p in people}
 
     out = []
     add = out.append
     add(f"# Outreach: {company} ({role})")
     add("")
 
-    if not assigned:
-        add("## No contact assigned")
+    if not people:
+        add("## Nobody assigned")
         add("")
-        add(f"Everyone found at {company} is already spoken for by another "
-            f"application, and nobody receives a second approach. Either find one "
-            f"more person and record them in `content/linkedin-profiles.yaml`, or "
-            f"apply here without outreach.")
+        add(f"Everyone recorded for {company} is spoken for by another application, "
+            f"and nobody receives a second approach. Add people to "
+            f"`content/contacts.yaml` and re-run `scripts/outreach_build.py --all`, "
+            f"or apply here without outreach.")
         add("")
     else:
-        who = assigned.get("who")
-        kind = assigned.get("kind", "engineer")
-        chan = assigned.get("channel")
-        add(f"## Write to {who}")
+        add(f"## Your {len(people)} contacts for this application")
         add("")
-        add(f"**{kind}**, reach on **{chan}**. {who} receives this one approach and "
-            f"no other, whatever else you applied to at {company}.")
-        if assigned.get("url"):
-            add(f"Profile: {assigned['url']}")
-        if assigned.get("email"):
-            add(f"Address: {assigned['email']} ({assigned.get('why', '')})")
-        if assigned.get("identification") == "weak":
+        add("| Person | Kind | Reach at | Status |")
+        add("|---|---|---|---|")
+        for p in people:
+            reach = p.get("email") or p.get("url") or "no route recorded"
+            if p.get("channel") == "email":
+                status = ("send-ready" if p.get("verification") in SEND_READY
+                          else "GUESS, do not send yet")
+            else:
+                status = "LinkedIn note"
+            add(f"| {p.get('who')} | {p.get('kind')} | {reach} | {status} |")
+        add("")
+        warn = [p for p in people if p.get("identification") == "weak"
+                or p.get("location_note")
+                or (p.get("channel") == "email"
+                    and p.get("verification") not in SEND_READY)]
+        if warn:
+            add("Before you send:")
             add("")
-            add(f"**Confirm this is the right person before you send.** "
-                f"{assigned.get('weak_reason', '')} Open the profile and check they "
-                f"still list {company}.")
-        add("")
+            for p in warn:
+                if p.get("identification") == "weak":
+                    add(f"- **{p['who']}, confirm this is the right person.** "
+                        f"{p.get('weak_reason','')} Open the profile and check they "
+                        f"still list {company}.")
+                if p.get("location_note"):
+                    add(f"- **{p['who']} is in {p.get('location')}, and this posting "
+                        f"is not.** {p['location_note']}")
+                if (p.get("channel") == "email"
+                        and p.get("verification") not in SEND_READY):
+                    add(f"- **{p['who']}'s address is a guess.** {p.get('why','')} "
+                        f"Confirm it by hand or reach them another way; a bounced "
+                        f"first contact is worse than no contact.")
+            add("")
 
     add("**Send order:** apply first, then send. An email that arrives before the "
         "application asks the reader to do the work of finding you.")
     add("**Send:** Tue-Thu morning Pacific, one to one from the user's own address. "
         "No mail merge, no auto-send.")
+    add("**One approach each.** Nobody in this file hears from you twice, and nobody "
+        "here appears in another folder.")
     add("**Follow up:** once, 5 to 7 days after sending, then stop. `make due` lists "
         "what is due.")
     add("")
 
-    if assigned:
-        heading, body, fenced = build_message(company, role, assigned, hook)
+    for p in people:
+        heading, body, fenced = build_message(company, role, p, hook)
         add(f"## {heading}")
         add("")
         if fenced:
@@ -383,7 +432,7 @@ def render(job, record):
             add(body)
         add("")
 
-    others = [r for r in roster if r.get("who") != (assigned or {}).get("who")]
+    others = [r for r in roster if r.get("who") not in mine]
     if others:
         add(f"## Already spoken for at {company}")
         add("")
@@ -397,7 +446,7 @@ def render(job, record):
                 f"{r.get('assigned_to') or 'nobody'} |")
         add("")
 
-    add("## If the assignment does not work out")
+    add("## If one of these does not work out")
     add("")
     add(f"Search again rather than writing to someone in the table above. Nothing "
         f"here fetched linkedin.com; these are a URL to open and a string to paste. "
@@ -408,9 +457,9 @@ def render(job, record):
     add("")
     add(f"    {paste}")
     add("")
-    add("Record whoever you find in `content/linkedin-profiles.yaml` with a `mention` "
-        "phrase, then re-run `scripts/outreach_build.py --all`. A profile with no "
-        "mention fails the build instead of shipping a note with a blank in it.")
+    add("Record whoever you find in `content/contacts.yaml`, then re-run "
+        "`scripts/outreach_build.py --all`. An engineer with no `contribution` and "
+        "`question`, or no `mention`, fails the build instead of shipping a blank.")
     add("")
     return "\n".join(out) + "\n"
 

@@ -210,12 +210,22 @@ is what makes the application findable when a recruiter searches inside the ATS.
 
 ### 6. Draft outreach (see outreach/playbook.md)
 - Apply FIRST, then reach out referencing the application.
-- ONE PERSON PER APPLICATION, and nobody is approached twice however many roles were
+- AT LEAST THREE PEOPLE PER APPLICATION, mixed: engineers plus a recruiter or a
+  university relations contact. Nobody is approached twice however many roles were
   applied to at that company. `scripts/outreach_build.py --all` assigns globally;
-  running it per cohort reassigns people an earlier cohort already spent. Each folder
-  carries that one person's finished message and a roster of who else is spoken for,
-  names only. A body in the wrong folder is how the same person gets written to
+  running it per cohort hands out people an earlier cohort already spent. Each folder
+  carries a finished message per assigned person and a roster of who else is spoken
+  for, names only. A body in the wrong folder is how the same person gets written to
   twice.
+- `content/contacts.yaml` is the ONLY source of people. Addresses are not re-fetched
+  during a build: a repo's recent commit list changes between runs and moved people
+  out from under assignments already made. Harvesting commit authors is a research
+  step, run and judged by hand, and its result is written into the file.
+- EVERY ENGINEER EMAIL ENDS ON ONE QUESTION, answerable in two sentences, drawn from
+  their public work or from the posting. That is the only ask. No meeting request
+  stacked on a referral request, and nothing that hands the reader an evaluation to
+  perform. Recruiters get no grounded question; theirs ends by asking who is running
+  hiring.
 - Prefer engineers on the team or a plausible future manager. A warm-referral ask
   ("would you be open to referring me") is lower and higher-yield than "please hire
   me".
@@ -233,8 +243,14 @@ is what makes the application findable when a recruiter searches inside the ATS.
   profile before sending.
 - Find emails: `scripts/find_emails.py github --user/--repo` first (free, hits the
   exact engineers). Only a CORPORATE address counts as evidence of employment: an
-  open-source repo takes commits from outside the company. A pattern address is a
-  GUESS and must be labelled one. Never scrape LinkedIn; emit a search string instead.
+  open-source repo takes commits from outside the company. Then `scripts/hunter.py`,
+  which reads its own allowance from Hunter rather than assuming it and refuses once
+  the reserve is reached. `accept_all` is NOT a pass: the domain takes any address,
+  so the result says nothing about the person and it stays a labelled guess. Never
+  scrape LinkedIn; run several query shapes per company (plain title, adjacent
+  titles, the team or product, university relations and campus, the posting's city),
+  filter on whether the location plausibly matches, and say which happened when you
+  stop: three usable profiles, or the query shapes exhausted.
 
 ### 7. Log it
 `application.json` in the job folder is the record. `jobs/tracker.csv` is a VIEW over
@@ -278,7 +294,10 @@ be tested without submitting real applications. Do not build it.
 - Employer caps: [applications] in writing-rules.toml (ByteDance is 2). Enforced in
   run_cohort.py at folder creation and in generate.py at generation
 - Contacts and assignment: scripts/outreach_build.py --all   (global, never per cohort)
-- Profiles: content/linkedin-profiles.yaml (a `mention` per engineer, or delete them)
+- People: content/contacts.yaml   (contribution + question per email engineer, a
+  `mention` per LinkedIn engineer, or delete them)
+- Address budget: scripts/hunter.py --account   (key in .env, gitignored; spend is
+  logged to content/hunter-ledger.json)
 - Suites: make lint, make controls, make paths, make queue-control, make cap-control,
   make outreach-control, tests/gate_control.py
 - Rules: writing-rules.toml (canonical), WRITING-RULES.md (generated, never edit)

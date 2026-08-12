@@ -97,14 +97,34 @@ the repo wins.
   ByteDance takes two; five more were deleted rather than left open. The cap lives in
   `[applications]` and is enforced where folders are created and where they are
   generated from, so a later cohort cannot recreate what a run removed.
-- One person receives one approach, whatever they were assigned to. Each job folder
-  prints that person's message and nobody else's; other people appear as names.
+- Three or more people per application, mixed engineers and a recruiter or
+  university relations contact. One person receives one approach whatever they were
+  assigned to, so a company hears from three people rather than one person hearing
+  about three roles. Each folder prints a message per assigned person and nobody
+  else's; everyone else at that company appears as a name.
+- An engineer email ends on one question they can answer in two sentences, and that
+  is the only ask in it. A yes-or-no favour has one good outcome and one dead end; a
+  question about their own work has a reason to reply. Recruiters get no question of
+  that kind, because they have no public work to ground one in.
+- Hunter's allowance is READ, not assumed. The free plan was believed to be 25 to 50
+  verifications a month; the account endpoint says 100 verifications and 50 searches.
+  A run stops at the reserve rather than exhausting the month silently, and every
+  call is logged to content/hunter-ledger.json.
+- `accept_all` is not a verification. dvtrading.co and gulfstream.com accept any
+  address at the domain, so a positive answer says nothing about the person and
+  those addresses stay labelled guesses however high the score.
 - A recruiter gets the light touch and it never names their work. A profile whose
   headline says recruiter, talent, program manager, university relations, campus,
   people ops, or sourcer is a recruiter.
 - A person recorded with no message written for them is deleted from
-  `content/linkedin-profiles.yaml`, not parked there. Eight were deleted on
-  2026-08-13. Git has them if a role reopens.
+  `content/contacts.yaml`, not parked there. That file replaced
+  content/linkedin-profiles.yaml on 2026-08-13, which held only the LinkedIn half of
+  each company and let one human sit in two places under two channels.
+- A profile whose location cannot answer the posting is dropped unless there is a
+  stated reason to keep it. A three token name came off an NUS profile against Seattle and
+  San Jose reqs and was dropped; one contact is Riverside against Cary and was kept
+  because the firm is multi-office and the address verified. Where one is kept, the
+  reason prints in the draft.
 - Assignment ranks by strength of identification, then team match, then how many
   independent sources agree on the person, then engineer over recruiter, then a
   confirmed address over a connection request. A LinkedIn profile that names the team

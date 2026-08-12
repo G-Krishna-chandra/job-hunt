@@ -126,7 +126,8 @@ def main():
     contact_email = None
     for j in jobs:
         rec_j = j.read_record()
-        person = (rec_j.get("outreach") or {}).get("assigned_contact") or {}
+        people = (rec_j.get("outreach") or {}).get("assigned_contacts") or []
+        person = people[0] if people else {}
         reach = person.get("email") or person.get("url")
         if reach:
             contact_email = (rec_j["company"], reach)

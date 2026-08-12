@@ -46,7 +46,7 @@ APP_TICKS = ["Applied", "Emailed", "LinkedIn sent", "Followed up"]
 # One row per person actually being approached, not per address ever found. The
 # sheet used to list every commit author mined from a company's repo, most of whom
 # nobody is writing to, each carrying a note with [NAME] still in it.
-CON_GENERATED = ["Company", "Name", "Kind", "Channel", "Reach at",
+CON_GENERATED = ["Company", "Name", "Kind", "Channel", "Reach at", "Status",
                  "Identification", "Assigned to", "Draft"]
 CON_STATUS = ["Sent", "Replied", "Notes"]
 CON_TICKS = ["Sent", "Replied"]
@@ -55,7 +55,7 @@ WIDTHS = {"Company": 26, "Role": 52, "Cohort": 8, "Fit": 6, "Apply URL": 40,
           "Letter accepted by form": 22, "Resume PDF": 30, "Cover letter PDF": 30,
           "Question sheet": 26, "Outreach draft": 26, "Notes": 46, "Folder": 30,
           "Name": 24, "Kind": 12, "Channel": 12, "Reach at": 44,
-          "Identification": 16, "Assigned to": 52, "Draft": 26}
+          "Identification": 16, "Assigned to": 52, "Draft": 26, "Status": 20}
 
 
 def read_existing(path):
@@ -135,8 +135,7 @@ def collect(cfg):
             "_job": job, "_record": rec,
         })
         out = rec.get("outreach", {})
-        person = out.get("assigned_contact")
-        if person:
+        for person in (out.get("assigned_contacts") or []):
             # One row per person, and a person is assigned to exactly one folder, so
             # a duplicate here means the assignment itself broke. A duplicated key
             # silently loses a tick: the sheet is ticked on the first matching row
@@ -150,6 +149,9 @@ def collect(cfg):
                     "Kind": person.get("kind", ""),
                     "Channel": person.get("channel", ""),
                     "Reach at": reach,
+                    "Status": ("send-ready" if person.get("channel") != "email"
+                               or person.get("verification") in
+                               ("confirmed", "verified") else "guess, verify first"),
                     "Identification": person.get("identification", ""),
                     "Assigned to": rec.get("role", ""),
                     "Draft": job.outreach,
@@ -167,6 +169,7 @@ def collect(cfg):
     # A confirmed address costs none of the weekly invite budget, so it goes first;
     # then fit, then a strong identification ahead of one still to confirm.
     con_rows.sort(key=lambda r: (sort_cohort(r["_cohort"]),
+                                 r["Status"] != "send-ready",
                                  r["Channel"] != "email", -r["_fit"],
                                  r["Identification"] != "strong", r["Company"]))
     return app_rows, con_rows

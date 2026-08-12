@@ -840,7 +840,7 @@ id = "no-auto-send"
 status = "declared"
 title = "Never auto-submit an application or auto-send an email"
 sources = [
-  { file = "CLAUDE.md", line = 247, quote = "Automate everything up to the moment of submissi" },
+  { file = "CLAUDE.md", line = 263, quote = "Automate everything up to the moment of submissi" },
   { file = ".claude/commands/apply.md", line = 53, quote = "Do NOT submit the application or send anything." },
 ]
 reason = "A property of operator behaviour, not of file contents."

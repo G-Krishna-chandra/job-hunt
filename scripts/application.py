@@ -243,7 +243,11 @@ def tracker_rows(cfg=None):
             "gate": r.get("gate", {}).get("result") or "",
             "cover_letter": ("yes" if r.get("cover_letter", {}).get("included")
                              else (r.get("cover_letter", {}).get("reason") or "")),
-            "outreach_targets": "; ".join(t.get("email", "") for t in targets),
+            # A LinkedIn contact has no address. Joining None into a CSV cell is how the
+        # tracker died the day contacts stopped all being email.
+        "outreach_targets": "; ".join(
+            t.get("email") or t.get("url") or t.get("who") or ""
+            for t in targets),
             "followup_date": r.get("outreach", {}).get("followup_date") or "",
         })
     return rows

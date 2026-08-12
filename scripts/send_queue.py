@@ -79,19 +79,25 @@ def main():
         if r.get("gate", {}).get("result") != "passed":
             continue
         score, why = fit_score(r)
-        a = (r.get("outreach") or {}).get("assigned_contact") or {}
-        rows.append({"score": score, "why": why, "job": job, "rec": r, "a": a})
+        for a in ((r.get("outreach") or {}).get("assigned_contacts") or []):
+            rows.append({"score": score, "why": why, "job": job, "rec": r, "a": a})
     rows.sort(key=lambda t: (-t["score"], t["rec"].get("company", "")))
 
-    email_rows = [t for t in rows if t["a"].get("channel") == "email"]
+    ready = ("confirmed", "verified")
+    email_rows = [t for t in rows if t["a"].get("channel") == "email"
+                  and t["a"].get("verification") in ready]
+    guess_rows = [t for t in rows if t["a"].get("channel") == "email"
+                  and t["a"].get("verification") not in ready]
     li_rows = [t for t in rows if t["a"].get("channel") == "linkedin"]
 
     out = []
     add = out.append
     add("# Send queue")
     add("")
-    add(f"{len(rows)} gated application(s), each with ONE person assigned. Nobody "
-        f"receives more than one approach from you, whatever they are assigned to.")
+    add(f"{len(rows)} approach(es) across "
+        f"{len({t['job'].name for t in rows})} gated application(s), three or more "
+        f"per application. Nobody receives more than one approach from you, whatever "
+        f"they were assigned to.")
     add("")
     add("Nothing here is sent by the loop. After you send, run "
         "`scripts/application.py --sent \"<folder>\"`, which stamps `sent_at` and "
@@ -147,6 +153,22 @@ def main():
                 f"{a.get('weak_reason', 'weak identification')} "
                 f"Open {a.get('url','the profile')} and check they still list the "
                 f"company.")
+        add("")
+
+    if guess_rows:
+        add("## Not ready: addresses still unproved")
+        add("")
+        add(f"{len(guess_rows)} address(es) were built from an employer's pattern and "
+            f"could not be proved. Their mail servers answer accept_all, which takes "
+            f"any address at the domain, so a positive check would have said nothing "
+            f"about the person. Confirm by hand or reach these people another way.")
+        add("")
+        add("| Person | Address | Company | Why it is unproved |")
+        add("|---|---|---|---|")
+        for t in guess_rows:
+            a = t["a"]
+            add(f"| {a.get('who')} | {a.get('email')} | {t['rec'].get('company')} | "
+                f"{str(a.get('why',''))[:58]} |")
         add("")
 
     add("## InMail, spend sparingly")
