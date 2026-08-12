@@ -54,6 +54,14 @@ def main():
     job = application.Job(args.job)
     if not os.path.exists(job.jd):
         raise SystemExit(f"no posting in {job.rel(job.dir)}; fetch it first")
+    # The employer's cap, checked again here. run_cohort stops a folder being
+    # created; this stops one that already exists from being generated into, which
+    # is the case a hand run or a restored folder produces.
+    record = job.read_record()
+    capped = application.cap_refusal(record.get("company"), folder=job.name)
+    if capped:
+        raise SystemExit(f"company-cap: {capped}. Close or delete one before "
+                         f"generating {job.name}.")
 
     import select_skills
     import cut_resume

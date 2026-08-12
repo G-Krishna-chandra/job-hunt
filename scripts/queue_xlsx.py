@@ -43,18 +43,19 @@ APP_GENERATED = ["Company", "Role", "Folder", "Cohort", "Fit", "Apply URL",
 APP_STATUS = ["Applied", "Emailed", "LinkedIn sent", "Followed up", "Notes"]
 APP_TICKS = ["Applied", "Emailed", "LinkedIn sent", "Followed up"]
 
-CON_GENERATED = ["Company", "Name", "Title", "Email", "Verification",
-                 "LinkedIn search", "Email draft", "Note 1 (person specific)",
-                 "Note 2 (company level)"]
+# One row per person actually being approached, not per address ever found. The
+# sheet used to list every commit author mined from a company's repo, most of whom
+# nobody is writing to, each carrying a note with [NAME] still in it.
+CON_GENERATED = ["Company", "Name", "Kind", "Channel", "Reach at",
+                 "Identification", "Assigned to", "Draft"]
 CON_STATUS = ["Sent", "Replied", "Notes"]
 CON_TICKS = ["Sent", "Replied"]
 
 WIDTHS = {"Company": 26, "Role": 52, "Cohort": 8, "Fit": 6, "Apply URL": 40,
           "Letter accepted by form": 22, "Resume PDF": 30, "Cover letter PDF": 30,
           "Question sheet": 26, "Outreach draft": 26, "Notes": 46, "Folder": 30,
-          "Name": 24, "Title": 34, "Email": 34, "Verification": 18,
-          "LinkedIn search": 30, "Email draft": 26,
-          "Note 1 (person specific)": 60, "Note 2 (company level)": 60}
+          "Name": 24, "Kind": 12, "Channel": 12, "Reach at": 44,
+          "Identification": 16, "Assigned to": 52, "Draft": 26}
 
 
 def read_existing(path):
@@ -82,7 +83,7 @@ def read_existing(path):
         head = [c.value for c in ws[1]]
         for row in ws.iter_rows(min_row=2, values_only=True):
             r = dict(zip(head, row))
-            key = (r.get("Company"), r.get("Email"))
+            key = (r.get("Company"), r.get("Reach at"))
             if key != (None, None):
                 cons[key] = {c: r.get(c) for c in CON_STATUS}
     return apps, cons
@@ -134,29 +135,28 @@ def collect(cfg):
             "_job": job, "_record": rec,
         })
         out = rec.get("outreach", {})
-        for c in out.get("targets", []) or []:
-            # One row per person. A company that leads two cohorts lists the same
-            # three engineers twice, and a duplicated key silently loses a tick: the
-            # sheet is ticked on the first matching row and read back from the last.
-            key = (rec.get("company", ""), c.get("email", ""))
-            if key in seen_contacts:
-                seen_contacts[key]["_covers"].append(rec.get("role", ""))
-                continue
-            row = {
-                "Company": rec.get("company", ""),
-                "Name": c.get("name", ""),
-                "Title": c.get("title") or c.get("why", ""),
-                "Email": c.get("email", ""),
-                "Verification": c.get("verification", ""),
-                "LinkedIn search": out.get("linkedin_search_url", ""),
-                "Email draft": job.outreach,
-                "Note 1 (person specific)": out.get("note_person_specific", ""),
-                "Note 2 (company level)": out.get("note_company_level", ""),
-                "_fit": fit, "_cohort": cohort_of(rec),
-                "_covers": [rec.get("role", "")],
-            }
-            seen_contacts[key] = row
-            con_rows.append(row)
+        person = out.get("assigned_contact")
+        if person:
+            # One row per person, and a person is assigned to exactly one folder, so
+            # a duplicate here means the assignment itself broke. A duplicated key
+            # silently loses a tick: the sheet is ticked on the first matching row
+            # and read back from the last.
+            reach = person.get("email") or person.get("url") or ""
+            key = (rec.get("company", ""), reach)
+            if key not in seen_contacts:
+                row = {
+                    "Company": rec.get("company", ""),
+                    "Name": person.get("who", ""),
+                    "Kind": person.get("kind", ""),
+                    "Channel": person.get("channel", ""),
+                    "Reach at": reach,
+                    "Identification": person.get("identification", ""),
+                    "Assigned to": rec.get("role", ""),
+                    "Draft": job.outreach,
+                    "_fit": fit, "_cohort": cohort_of(rec),
+                }
+                seen_contacts[key] = row
+                con_rows.append(row)
     # Cohort first, freshest on top, then fit within it. A posting closes on its own
     # clock rather than on how well it fits, so a 5d row at fit 7 is still more urgent
     # than a 0d row at fit 3. A blank cohort sorts LAST, never to the top.
@@ -164,11 +164,11 @@ def collect(cfg):
                                  r["Company"], r["Role"]))
     # Contacts follow the same clock, by the cohort of the role they lead, then
     # confirmed above guesses, then fit.
-    rank = {"confirmed": 0, "hunter verified": 0, "unverified guess": 1,
-            "hunter rejected": 2}
+    # A confirmed address costs none of the weekly invite budget, so it goes first;
+    # then fit, then a strong identification ahead of one still to confirm.
     con_rows.sort(key=lambda r: (sort_cohort(r["_cohort"]),
-                                 rank.get(r["Verification"], 1), -r["_fit"],
-                                 r["Company"]))
+                                 r["Channel"] != "email", -r["_fit"],
+                                 r["Identification"] != "strong", r["Company"]))
     return app_rows, con_rows
 
 
@@ -278,7 +278,7 @@ def build(path=QUEUE, today=None):
         for col in APP_STATUS:
             row[col] = carried.get(col)
     for row in con_rows:
-        carried = prior_cons.get((row["Company"], row["Email"]), {})
+        carried = prior_cons.get((row["Company"], row["Reach at"]), {})
         for col in CON_STATUS:
             row[col] = carried.get(col)
 
@@ -293,8 +293,11 @@ def build(path=QUEUE, today=None):
         ("Applications", APP_GENERATED + APP_STATUS, app_rows, APP_TICKS,
          {"Apply URL", "Folder", "Resume PDF", "Cover letter PDF",
           "Question sheet", "Outreach draft"}),
-        ("Contacts", CON_GENERATED + CON_STATUS, con_rows, CON_TICKS,
-         {"LinkedIn search", "Email draft"}),
+        # "Reach at" is NOT a link column. Turning it into one replaced every
+        # profile URL with the word "open", which is both unreadable and a broken
+        # key: two people at one company then carried the same identity and one of
+        # them lost their tick on every rebuild.
+        ("Contacts", CON_GENERATED + CON_STATUS, con_rows, CON_TICKS, {"Draft"}),
     ):
         ws = wb[sheet] if sheet in wb.sheetnames else wb.create_sheet(sheet)
         write_sheet(ws, headers, rows, ticks, links, os.path.dirname(path))

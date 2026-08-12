@@ -18,15 +18,10 @@ LinkedIn is never scraped. What is emitted is a people search URL, filtered to t
 company and to engineering titles, which the user clicks and reads himself.
 Constructing a URL a human opens is not scraping; fetching its results would be.
 
-Two note variants per application, both under the 300 character cap that char-cap
-enforces:
-
-  1. person-specific, with a name placeholder, for when the user finds someone whose
-     work he can name. This is the one that earns an accept.
-  2. company and role level, for when nobody identifiable turns up. Weaker, and
-     labelled weaker. Public reporting is consistent that a forced compliment
-     underperforms no note at all, so this one references the team's actual problem
-     or it says less.
+ONE FINISHED MESSAGE PER PERSON. There are no variants and no placeholders. The
+message is written for whoever this folder was assigned, from what the repo actually
+recorded about them, and scripts/outreach.py refuses to emit one it cannot finish.
+A note that ships with [NAME] in it is homework, not a draft.
 """
 import argparse
 import json
@@ -146,26 +141,6 @@ def pattern_contact(company):
             "why": "no public repository to mine, so this is a format hypothesis"}
 
 
-def notes(company, role, strongest_hook):
-    """Two variants, both under the cap. Variant 1 earns the accept."""
-    v1 = (f"Hi [NAME], I saw your work on [THEIR PROJECT] at {company}. "
-          f"I just applied to the {role} role. {strongest_hook} "
-          f"Would value your read on it.")
-    v2 = (f"Hi, I applied to the {role} role at {company}. {strongest_hook} "
-          f"Happy to share the repo if useful.")
-    return v1[:300], v2[:300]
-
-
-HOOKS = {
-    "ai_ml": "I benchmarked a serving deployment from 11.1 to 172.7 tok/s and found "
-             "the ceiling was slot bound, not memory bound.",
-    "systems": "I built an LLM inference stack in C++17 with a paged KV cache, "
-               "parity checked against llama.cpp.",
-    "fullstack": "I shipped an API gateway on FastAPI that rate limits per key and "
-                 "logs usage asynchronously.",
-}
-
-
 RECRUITER_WORDS = ("recruit", "talent", "program manager", "university relations",
                    "campus", "people ops", "sourcer")
 
@@ -184,15 +159,85 @@ def classify_kind(profile):
     return "recruiter" if any(w in text for w in RECRUITER_WORDS) else "engineer"
 
 
+def corporate(company, email):
+    """Does this address belong to the employer rather than to the person?
+
+    Read narrowly: the domain's first label must BE the company token, so
+    a corporate address counts for Sentry and a personal one does not. A
+    company whose token does not appear in its mail domain simply fails this and
+    keeps its address off the confirmed pile, which is the safe direction to miss in.
+    """
+    token = max(slug(company).split("-"), key=len)
+    domain = (email or "").split("@")[-1].lower()
+    return len(token) >= 4 and domain.split(".")[0] == token
+
+
+def merge_profiles(company, contacts, profiles):
+    """Fold a profile and a commit address for the same person into one contact.
+
+    A profile that records a corporate address IS a confirmed contact: the address
+    came from a commit author field, and the profile says where that person works.
+    Left unmerged, the same human sits in the pool twice under two channels, and the
+    stronger half of the evidence never reaches the draft.
+    """
+    for pr in profiles:
+        addr = pr.get("email_match")
+        if not addr or not corporate(company, addr):
+            continue
+        hit = next((c for c in contacts if c.get("email") == addr), None)
+        if hit is None:
+            source = pr.get("email_source") or "web search profile carrying a "\
+                                               "corporate address"
+            hit = {"name": pr["name"], "email": addr, "verification": "confirmed",
+                   "source": source,
+                   "why": f"profile and address agree: {pr['headline']}"}
+            contacts.append(hit)
+        hit.setdefault("linkedin_url", pr.get("url"))
+        hit.setdefault("linkedin_headline", pr.get("headline"))
+        if pr.get("mention"):
+            hit.setdefault("mention", pr["mention"])
+        if pr.get("salutation"):
+            hit.setdefault("salutation", pr["salutation"])
+
+
+GENERIC_ROLE = {"intern", "internship", "summer", "fall", "spring", "winter", "the",
+                "and", "of", "for", "at", "in", "a", "an", "software", "engineer",
+                "engineering", "senior", "staff", "junior", "2026", "2027", "new",
+                "grad", "graduate", "program", "associate", "research", "team",
+                "technologies", "technology", "development", "developer", "i", "ii"}
+
+
+def distinctive(text):
+    """The words in a string that could identify a team. -> set
+
+    Job families and seniority words match everyone, so they carry no signal about
+    WHICH team a person is on; what is left is the team name, the product, and the
+    stack.
+    """
+    words = re.split(r"[^a-z0-9+#]+", (text or "").lower())
+    return {w for w in words if w and len(w) > 1 and w not in GENERIC_ROLE}
+
+
+def relevance(person, role):
+    """How much of the posting's title the person's headline actually shares.
+
+    A three token name's profile named an AML Engine Orchestration opening, and both
+    surviving ByteDance applications are for that team. A commit author on an
+    unrelated public repo shares nothing. Team match beats channel: a LinkedIn note
+    to someone on the team is worth more than an email to someone who is not.
+    """
+    return len(distinctive(person.get("headline")) & distinctive(role))
+
+
 def assign_contacts(company, entries, profiles, emails):
-    """One person per application, nobody approached twice. -> {folder: assignment}
+    """One person per application, nobody approached twice. -> ({folder: person}, pool)
 
-    A company with five applications gets five different people rather than one
-    person five times, and the mix is deliberate: engineers first for the
-    highest-fit roles, recruiters and university relations for the rest, so a single
-    company sees one coherent set of approaches instead of five identical ones.
+    Each application gets the best remaining match for ITS role rather than the next
+    name off a list. Ranking, in order: a strong identification beats a weak one, a
+    shared team beats a stranger, an engineer leads, and a confirmed address beats a
+    connection request.
 
-    The hard rule is the second one. Nobody receives more than one approach no matter
+    The hard rule is the last one. Nobody receives more than one approach no matter
     how many roles were applied to there, so a person assigned to a folder is spent.
     """
     pool = []
@@ -202,6 +247,8 @@ def assign_contacts(company, entries, profiles, emails):
         pool.append({"who": e.get("name"), "channel": "email", "email": e.get("email"),
                      "kind": "engineer", "identification": "strong",
                      "source": e.get("source"), "why": e.get("why"),
+                     "headline": e.get("linkedin_headline"),
+                     "mention": e.get("mention"), "salutation": e.get("salutation"),
                      "url": e.get("linkedin_url")})
     for pr in profiles:
         if any(p["who"] == pr["name"] for p in pool):
@@ -210,28 +257,47 @@ def assign_contacts(company, entries, profiles, emails):
                      "kind": classify_kind(pr),
                      "identification": pr.get("identification", "weak"),
                      "weak_reason": pr.get("weak_reason"),
+                     "mention": pr.get("mention"),
+                     "salutation": pr.get("salutation"),
                      "headline": pr.get("headline"), "url": pr.get("url")})
-    # Interleaved, not engineers-then-recruiters. Exhausting the engineers first gave
-    # one company seven engineer approaches and left both its recruiters unused; a
-    # company that sees a mix of channels reads as a person applying rather than as a
-    # script working through a list. Engineers still lead, and inside each kind a
-    # strong identification outranks a weak one.
-    eng = sorted([p for p in pool if p["kind"] == "engineer"],
-                 key=lambda p: p.get("identification") != "strong")
-    rec = sorted([p for p in pool if p["kind"] != "engineer"],
-                 key=lambda p: p.get("identification") != "strong")
-    mixed, e, r = [], 0, 0
-    while e < len(eng) or r < len(rec):
-        for _ in range(2):                     # two engineers, then one recruiter
-            if e < len(eng):
-                mixed.append(eng[e]); e += 1
-        if r < len(rec):
-            mixed.append(rec[r]); r += 1
-    pool = mixed
-    out = {}
-    for i, (_row, job) in enumerate(entries):
-        out[job.name] = pool[i] if i < len(pool) else None
-    short = len(entries) - len(pool)
+
+    # The role with the most distinctive match claims its person first. Taking the
+    # applications in fit order let a generic title take the one profile that named
+    # a specific team, and left the role that team actually posts for with a
+    # stranger.
+    ordered = sorted(entries, key=lambda e: -max(
+        [relevance(p, e[1].read_record().get("role", "")) for p in pool] or [0]))
+
+    out, spent = {}, set()
+    for _row, job in ordered:
+        role = job.read_record().get("role", "")
+        free = [(i, p) for i, p in enumerate(pool) if i not in spent]
+        if not free:
+            out[job.name] = None
+            continue
+        # Two engineers in a row, then a recruiter. Exhausting the engineers first
+        # gave one company seven engineer approaches and left both its recruiters
+        # unused; a company that sees a mix reads as a person applying rather than a
+        # script working through a list.
+        assigned = [p for p in out.values() if p]
+        engineers = sum(1 for p in assigned if p["kind"] == "engineer")
+        want_recruiter = (engineers >= 2
+                          and not any(p["kind"] != "engineer" for p in assigned)
+                          and any(p["kind"] != "engineer" for _i, p in free))
+        i, pick = min(free, key=lambda ip: (
+            0 if ip[1].get("identification") == "strong" else 1,
+            -relevance(ip[1], role),
+            # Two independent sources agreeing on one person outrank one. A profile
+            # and a commit address for the same human confirm each other: the
+            # address is real and the profile says where they work today.
+            -sum(1 for k in ("url", "email") if ip[1].get(k)),
+            (ip[1]["kind"] == "engineer") if want_recruiter
+            else (ip[1]["kind"] != "engineer"),
+            ip[1].get("channel") != "email",
+            ip[0]))
+        spent.add(i)
+        out[job.name] = pick
+    short = len(entries) - len(spent)
     if short > 0:
         print(f"      {short} application(s) at {company} have no contact left: the "
               f"pool holds {len(pool)} and nobody is approached twice")
@@ -274,6 +340,7 @@ def main():
         print(f"cohort {args.cohort}d: no generated folders to build outreach for")
         return 0
 
+    failures, unassigned = [], []
     for company, entries in sorted(by_company.items()):
         # Strongest fit carries the approach. Ordered by the record's own primary tag
         # first, then by title length as a proxy for specificity.
@@ -304,29 +371,24 @@ def main():
             else:
                 c.setdefault("why", "no public repository to read commit authors from")
         profiles = load_profiles().get(company, []) or []
+        merge_profiles(company, contacts, profiles)
         assignments, pool = assign_contacts(company, entries, profiles, contacts)
-        v1, v2 = notes(company, lead_row["title"][:48],
-                       HOOKS.get(primary, HOOKS["systems"]))
 
         covers = [j.name for _r, j in entries]
         record.setdefault("outreach", {})
         record["outreach"]["targets"] = contacts
         record["outreach"]["linkedin_search_url"] = linkedin_people_url(
             company, lead_row["title"])
-        record["outreach"]["note_person_specific"] = v1
-        record["outreach"]["note_company_level"] = v2
         record["outreach"]["covers_applications"] = covers
         record["outreach"]["is_lead_for_company"] = True
         lead_job.write_record(record)
-        subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "outreach.py"),
-                        "--job", lead_job.name], capture_output=True, cwd=ROOT)
 
-        # Every folder records who it was assigned and who else at this company is
-        # already spoken for, so the split is visible from any one of them.
+        # The roster is who is SPOKEN FOR, not everyone found. A name printed beside
+        # the word "unassigned" is a person with no message written for them, which
+        # is the state this repo now refuses to ship.
         roster = [{"who": p["who"], "channel": p["channel"], "kind": p["kind"],
-                   "assigned_to": next((f for f, a in assignments.items()
-                                        if a and a["who"] == p["who"]), None)}
-                  for p in pool]
+                   "assigned_to": folder}
+                  for folder, p in sorted(assignments.items()) if p]
         for _r, other in entries:
             rec = other.read_record()
             rec.setdefault("outreach", {})
@@ -337,15 +399,37 @@ def main():
                 rec["outreach"]["is_lead_for_company"] = False
                 rec["outreach"]["covered_by"] = lead_job.name
             other.write_record(rec)
-            subprocess.run([sys.executable,
-                            os.path.join(ROOT, "scripts", "outreach.py"),
-                            "--job", other.name], capture_output=True, cwd=ROOT)
+            # A draft that could not be finished is a failure, not a quiet skip. The
+            # return code was being discarded, so an unwritable message looked
+            # exactly like a written one.
+            proc = subprocess.run([sys.executable,
+                                   os.path.join(ROOT, "scripts", "outreach.py"),
+                                   "--job", other.name],
+                                  capture_output=True, text=True, cwd=ROOT)
+            if proc.returncode != 0:
+                print(f"  FAILED  {other.name}\n      "
+                      f"{(proc.stderr or proc.stdout).strip()[:300]}")
+                failures.append(other.name)
 
         kind = contacts[0]["verification"]
         print(f"  {company:<28} lead: {lead_row['title'][:38]:<40} "
               f"{len(contacts)} contact(s), {kind}")
         if len(entries) > 1:
             print(f"      covers {len(entries)} applications at this company")
+        idle = [p["who"] for p in pool
+                if not any(a and a["who"] == p["who"] for a in assignments.values())]
+        if idle:
+            print(f"      no application left for {', '.join(idle)}; write them a "
+                  f"message or take them out of content/linkedin-profiles.yaml")
+            unassigned.extend((company, w) for w in idle)
+
+    if unassigned:
+        print(f"\n{len(unassigned)} person(s) recorded with nothing written for them:")
+        for company, who in unassigned:
+            print(f"  {company:<24} {who}")
+    if failures:
+        print(f"\n{len(failures)} draft(s) could not be finished")
+        return 1
     return 0
 
 

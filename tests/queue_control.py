@@ -36,7 +36,7 @@ def cell_of(path, sheet, company, role_or_email, column):
     wb = openpyxl.load_workbook(path)
     ws = wb[sheet]
     head = [c.value for c in ws[1]]
-    key_col = "Role" if sheet == "Applications" else "Email"
+    key_col = "Role" if sheet == "Applications" else "Reach at"
     for row in ws.iter_rows(min_row=2, values_only=True):
         r = dict(zip(head, row))
         if r.get("Company") == company and r.get(key_col) == role_or_email:
@@ -51,7 +51,7 @@ def paint_cell(path, sheet, company, role_or_email, column):
     wb = openpyxl.load_workbook(path)
     ws = wb[sheet]
     head = [c.value for c in ws[1]]
-    key_col = "Role" if sheet == "Applications" else "Email"
+    key_col = "Role" if sheet == "Applications" else "Reach at"
     ci = head.index(column) + 1
     for r in range(2, ws.max_row + 1):
         vals = {h: ws.cell(row=r, column=i + 1).value for i, h in enumerate(head)}
@@ -70,7 +70,7 @@ def cell_format(path, sheet, company, role_or_email, column):
     wb = openpyxl.load_workbook(path)
     ws = wb[sheet]
     head = [c.value for c in ws[1]]
-    key_col = "Role" if sheet == "Applications" else "Email"
+    key_col = "Role" if sheet == "Applications" else "Reach at"
     ci = head.index(column) + 1
     for r in range(2, ws.max_row + 1):
         vals = {h: ws.cell(row=r, column=i + 1).value for i, h in enumerate(head)}
@@ -87,7 +87,7 @@ def set_cell(path, sheet, company, role_or_email, column, value):
     wb = openpyxl.load_workbook(path)
     ws = wb[sheet]
     head = [c.value for c in ws[1]]
-    key_col = "Role" if sheet == "Applications" else "Email"
+    key_col = "Role" if sheet == "Applications" else "Reach at"
     ci = head.index(column) + 1
     for r in range(2, ws.max_row + 1):
         vals = {h: ws.cell(row=r, column=i + 1).value for i, h in enumerate(head)}
@@ -125,11 +125,11 @@ def main():
                    "recruiter replied, phone screen Thursday")
     contact_email = None
     for j in jobs:
-        for c in (j.read_record().get("outreach", {}).get("targets") or []):
-            if c.get("email"):
-                contact_email = (j.read_record()["company"], c["email"])
-                break
-        if contact_email:
+        rec_j = j.read_record()
+        person = (rec_j.get("outreach") or {}).get("assigned_contact") or {}
+        reach = person.get("email") or person.get("url")
+        if reach:
+            contact_email = (rec_j["company"], reach)
             break
     if contact_email:
         ok &= set_cell(path, "Contacts", contact_email[0], contact_email[1],

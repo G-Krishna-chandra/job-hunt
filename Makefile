@@ -1,5 +1,6 @@
 # Hand run entry point. Same checker as the /apply gate and the pre-commit hook.
-.PHONY: lint controls paths characterize manifest tracker due
+.PHONY: lint controls paths characterize manifest tracker due queue \
+        queue-control cap-control outreach-control gate
 
 PY := .venv/bin/python
 # One path per invocation, quoted here rather than at the call site, because every
@@ -23,6 +24,12 @@ paths:                ## the whole loop against a job name built to break quotin
 
 queue-control:        ## prove a tick in the workbook survives a rebuild
 	$(PY) tests/queue_control.py
+
+cap-control:          ## prove the per company application cap refuses and passes
+	$(PY) tests/cap_control.py
+
+outreach-control:     ## prove one message per folder, no placeholders, recruiter split
+	$(PY) tests/outreach_control.py
 
 characterize:         ## re-measure what pdflatex does to text
 	$(PY) tests/characterize_tex.py

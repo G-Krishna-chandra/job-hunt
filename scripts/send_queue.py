@@ -124,16 +124,15 @@ def main():
         f"Acceptance under roughly 30 percent throttles the account, so a weak target "
         f"costs future capacity.")
     add("")
-    add("| # | Person | Kind | ID | Company | Role | Fit | Note to use |")
+    add("| # | Person | Kind | ID | Company | Role | Fit | Draft |")
     add("|---|---|---|---|---|---|---|---|")
     for i, t in enumerate(li_rows[:daily], 1):
         a = t["a"]
         ident = a.get("identification", "?")
-        note = ("recruiter note" if a.get("kind") == "recruiter" else "note 1")
         flag = " CONFIRM FIRST" if ident == "weak" else ""
         add(f"| {i} | {a.get('who')} | {a.get('kind')} | {ident}{flag} | "
             f"{t['rec'].get('company')} | {t['rec'].get('role','')[:34]} | "
-            f"{t['score']} | {note} |")
+            f"{t['score']} | `{t['job'].rel(t['job'].outreach)}` |")
     add("")
     if len(li_rows) > daily:
         add(f"{len(li_rows) - daily} more wait for tomorrow.")

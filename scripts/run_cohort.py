@@ -134,6 +134,15 @@ def main():
                                 "application already generated; recorded as a repost"))
                 print(f"  DUPLICATE     {job.name[:64]}")
                 continue
+        # The employer's own cap, enforced before a folder exists. ByteDance takes
+        # two; a later cohort carrying a third would otherwise recreate what an
+        # earlier decision removed, and the folder is what everything downstream
+        # reads.
+        capped = application.cap_refusal(row["company_name"], folder=job.name)
+        if capped:
+            results.append((row, "capped", capped))
+            print(f"  CAPPED        {job.name[:64]}\n      {capped}")
+            continue
         job.ensure()
         with open(job.jd, "w", encoding="utf-8") as f:
             f.write(text)
@@ -151,7 +160,7 @@ def main():
         print(f"  ok            {job.name[:64]}  ({len(text.split())} words)")
 
     print()
-    for state in ("fetched", "duplicate", "ineligible", "fetch failed"):
+    for state in ("fetched", "duplicate", "capped", "ineligible", "fetch failed"):
         n = sum(1 for _r, s, _d in results if s == state)
         print(f"  {state:<14} {n}")
     out = os.path.join(ROOT, "job-content",

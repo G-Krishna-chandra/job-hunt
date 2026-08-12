@@ -210,14 +210,31 @@ is what makes the application findable when a recruiter searches inside the ATS.
 
 ### 6. Draft outreach (see outreach/playbook.md)
 - Apply FIRST, then reach out referencing the application.
-- Pick 2-3 targets. Prefer engineers on the team or a plausible future manager over
-  recruiters. A warm-referral ask ("would you be open to referring me") is a lower,
-  higher-yield ask than "please hire me".
+- ONE PERSON PER APPLICATION, and nobody is approached twice however many roles were
+  applied to at that company. `scripts/outreach_build.py --all` assigns globally;
+  running it per cohort reassigns people an earlier cohort already spent. Each folder
+  carries that one person's finished message and a roster of who else is spoken for,
+  names only. A body in the wrong folder is how the same person gets written to
+  twice.
+- Prefer engineers on the team or a plausible future manager. A warm-referral ask
+  ("would you be open to referring me") is lower and higher-yield than "please hire
+  me".
+- A RECRUITER IS NOT AN ENGINEER. When a headline says recruiter, talent, program
+  manager, university relations, campus, people ops, or sourcer, the light touch
+  template applies: the application exists, here is roughly what I work on, stop. It
+  does not name their work, because a recruiter's headline says what they hire for.
+- EVERY NAMED PERSON HAS A FINISHED MESSAGE. An engineer profile in
+  `content/linkedin-profiles.yaml` needs a `mention`, the hand-written phrase that
+  completes "your profile came up while I was reading about ___". Without one the
+  build REFUSES rather than emitting `[NAME]`. If nobody is left to write to, delete
+  the profile; do not park it.
+- Mark each profile `identification: strong` or `weak`. A truncated display name or a
+  common name matched on title alone is weak, and the draft says to confirm on the
+  profile before sending.
 - Find emails: `scripts/find_emails.py github --user/--repo` first (free, hits the
-  exact engineers). A pattern address is a GUESS and must be labelled one; never
-  present it as send-ready. Never scrape LinkedIn; emit a search string instead.
-- `.venv/bin/python scripts/outreach.py --job "<folder>"` assembles the draft into
-  `job-content/<folder>/outreach.md`. Lead with a specific thing the user built.
+  exact engineers). Only a CORPORATE address counts as evidence of employment: an
+  open-source repo takes commits from outside the company. A pattern address is a
+  GUESS and must be labelled one. Never scrape LinkedIn; emit a search string instead.
 
 ### 7. Log it
 `application.json` in the job folder is the record. `jobs/tracker.csv` is a VIEW over
@@ -258,6 +275,11 @@ be tested without submitting real applications. Do not build it.
 - Outreach draft: scripts/outreach.py --job "<folder>"
 - Records: job-content/<folder>/application.json; `make tracker` regenerates the view
 - Follow-ups due: make due
-- Suites: make lint, make controls, make paths, tests/gate_control.py
+- Employer caps: [applications] in writing-rules.toml (ByteDance is 2). Enforced in
+  run_cohort.py at folder creation and in generate.py at generation
+- Contacts and assignment: scripts/outreach_build.py --all   (global, never per cohort)
+- Profiles: content/linkedin-profiles.yaml (a `mention` per engineer, or delete them)
+- Suites: make lint, make controls, make paths, make queue-control, make cap-control,
+  make outreach-control, tests/gate_control.py
 - Rules: writing-rules.toml (canonical), WRITING-RULES.md (generated, never edit)
 - Outreach patterns: outreach/playbook.md

@@ -242,6 +242,27 @@ record = "application.json"
 questions = "application-questions.md"
 
 # ---------------------------------------------------------------------------
+# PER COMPANY APPLICATION CAP. Some employers limit how many roles one candidate
+# may have open at once and withdraw the surplus rather than reading it. ByteDance
+# is two. Seven applications there is not seven chances; it is five withdrawals and
+# a candidate who looks like he is spraying.
+#
+# The cap is enforced where folders are CREATED and again where they are generated
+# from, so a later cohort carrying the same company cannot quietly recreate what a
+# run already removed. tests/cap_control.py proves both refusals fire and proves an
+# under-cap company is still allowed through, or the check would pass by refusing
+# everything.
+#
+# A company absent from the table has no known cap. default_cap = 0 means unlimited
+# rather than zero: an unstated limit is not a limit of none.
+# ---------------------------------------------------------------------------
+[applications]
+default_cap = 0
+
+[applications.per_company]
+ByteDance = 2
+
+# ---------------------------------------------------------------------------
 # ARTIFACT REGISTRY. /apply must produce nothing that is not listed here. A run
 # that writes an unregistered path fails naming it, so a new artifact type added
 # later cannot be born ungated. Registering a path is a deliberate act that says
@@ -819,7 +840,7 @@ id = "no-auto-send"
 status = "declared"
 title = "Never auto-submit an application or auto-send an email"
 sources = [
-  { file = "CLAUDE.md", line = 230, quote = "Automate everything up to the moment of submissi" },
+  { file = "CLAUDE.md", line = 247, quote = "Automate everything up to the moment of submissi" },
   { file = ".claude/commands/apply.md", line = 53, quote = "Do NOT submit the application or send anything." },
 ]
 reason = "A property of operator behaviour, not of file contents."

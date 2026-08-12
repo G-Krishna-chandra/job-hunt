@@ -108,6 +108,52 @@ def all_jobs(cfg=None):
             if os.path.isdir(os.path.join(root, n))]
 
 
+def company_cap(company, cfg=None):
+    """How many applications this employer accepts open at once, or None.
+
+    Matched case insensitively, because a batch row's company name and the config's
+    are typed by different people. 0 in the config means the employer states no
+    limit, which is not the same as a limit of zero.
+    """
+    cfg = cfg or load_config()
+    section = cfg.get("applications", {})
+    for name, cap in (section.get("per_company") or {}).items():
+        if name.strip().lower() == (company or "").strip().lower():
+            return cap
+    return section.get("default_cap", 0) or None
+
+
+def company_folders(company, cfg=None, exclude=None):
+    """Live job folders for this employer. A closed record is history, not an
+    application, so it does not consume a slot."""
+    out = []
+    for job in all_jobs(cfg):
+        if job.name == exclude:
+            continue
+        rec = job.read_record()
+        if not rec or rec.get("status") == "closed":
+            continue
+        if (rec.get("company") or "").strip().lower() == (company or "").strip().lower():
+            out.append(job.name)
+    return out
+
+
+def cap_refusal(company, cfg=None, folder=None):
+    """-> the reason this application exceeds the employer's cap, or None.
+
+    `folder` is the application being generated, which is inside the count and must
+    not be counted against itself. Absent, the question is whether a NEW one fits.
+    """
+    cap = company_cap(company, cfg)
+    if not cap:
+        return None
+    held = company_folders(company, cfg, exclude=folder)
+    if len(held) < cap:
+        return None
+    return (f"{company} caps applications at {cap} and {len(held)} are already open: "
+            + "; ".join(sorted(held)))
+
+
 def new_record(company, role, req_id=None, source_url=None, today=None):
     """The shape every application record has. Absent facts are null, never omitted,
     so a reader can tell "not yet" from "this field was never part of the schema"."""

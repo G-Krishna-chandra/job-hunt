@@ -93,6 +93,22 @@ the repo wins.
 - Tectonic is not an acceptable substitute for `pdflatex`. Font resolution differs.
 - The ML load predictor, the heuristic writing checks, and a synthetic fixture to
   exercise an unexercised path were all considered and rejected. Do not revive them.
+- An employer's application cap is a fact about the employer, not a preference.
+  ByteDance takes two; five more were deleted rather than left open. The cap lives in
+  `[applications]` and is enforced where folders are created and where they are
+  generated from, so a later cohort cannot recreate what a run removed.
+- One person receives one approach, whatever they were assigned to. Each job folder
+  prints that person's message and nobody else's; other people appear as names.
+- A recruiter gets the light touch and it never names their work. A profile whose
+  headline says recruiter, talent, program manager, university relations, campus,
+  people ops, or sourcer is a recruiter.
+- A person recorded with no message written for them is deleted from
+  `content/linkedin-profiles.yaml`, not parked there. Eight were deleted on
+  2026-08-13. Git has them if a role reopens.
+- Assignment ranks by strength of identification, then team match, then how many
+  independent sources agree on the person, then engineer over recruiter, then a
+  confirmed address over a connection request. A LinkedIn profile that names the team
+  outranks an email address belonging to a stranger.
 - `content/rite-internship.yaml` contains a `capabilities_added_after_the_dossier` block.
   Those capabilities are claimable as the approved bullets state them. State no mechanism,
   figure, or architecture for them, because none is recorded.
