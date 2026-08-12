@@ -38,7 +38,10 @@ def run(argv, **kw):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
     ap.add_argument("--job", required=True)
-    ap.add_argument("--keep", required=True, help="entry ids the cut keeps")
+    ap.add_argument("--keep", help="entry ids to keep, for reproducing a decision")
+    ap.add_argument("--rank", help="relevance order; entries are placed first to the "
+                                   "largest set that holds one page, then skills "
+                                   "fill what is left")
     ap.add_argument("--prefer", required=True, help="group order for the fill")
     ap.add_argument("--coursework", required=True)
     ap.add_argument("--primary", required=True, help="primary tag, for the record")
@@ -52,11 +55,28 @@ def main():
     if not os.path.exists(job.jd):
         raise SystemExit(f"no posting in {job.rel(job.dir)}; fetch it first")
 
-    skills = run([os.path.join(ROOT, "scripts", "select_skills.py"),
-                  "--job", args.job, "--keep", args.keep,
-                  "--prefer", args.prefer]).strip()
+    import select_skills
+    import cut_resume
+    if args.rank:
+        # Entries first, then skills. Both consume the same page, and padding the
+        # keyword line before placing entries cost an entire Technologies section on
+        # rank mlcompiler,hackmarket,technologies,cris,homeability.
+        bank = select_skills.load_portfolio().get("skills_bank", [])
+        jd_text = open(job.jd, encoding="utf-8").read()
+        keep, count, ordered, hit = select_skills.plan(
+            bank, jd_text, [r.strip() for r in args.rank.split(",") if r.strip()],
+            cut_resume.load_cut_config(),
+            prefer=[g.strip() for g in args.prefer.split(",") if g.strip()])
+        keep_arg = ",".join(sorted(keep))
+        emitted, _trace = select_skills.emit(ordered, hit, count)
+        skills = select_skills.render_line(emitted, False)
+    else:
+        keep_arg = args.keep
+        skills = run([os.path.join(ROOT, "scripts", "select_skills.py"),
+                      "--job", args.job, "--keep", keep_arg,
+                      "--prefer", args.prefer]).strip()
     run([os.path.join(ROOT, "scripts", "cut_resume.py"),
-         "--keep", args.keep, "--skills", skills,
+         "--keep", keep_arg, "--skills", skills,
          "--coursework", args.coursework, "--out", job.resume_tex])
     run([os.path.join(ROOT, "scripts", "application_questions.py"), "--job", args.job])
     if not os.path.exists(job.cover_tex):
@@ -64,7 +84,7 @@ def main():
 
     record = job.read_record()
     record.setdefault("resume", {})
-    record["resume"]["kept"] = [k.strip() for k in args.keep.split(",")]
+    record["resume"]["kept"] = [k.strip() for k in keep_arg.split(",")]
     record["resume"]["coursework_selected"] = [c.strip() for c in
                                                args.coursework.split(",")]
     record["classification"] = {"primary": args.primary,
@@ -76,7 +96,7 @@ def main():
 
     run([os.path.join(ROOT, "scripts", "outreach.py"), "--job", args.job])
     print(f"{job.name}")
-    print(f"    cut sha {record['resume']['cut_sha']}  keep {args.keep}")
+    print(f"    cut sha {record['resume']['cut_sha']}  keep {keep_arg}")
     print(f"    letter  {'scaffolded, prose still to write' if cover_letter.word_count(job.cover_tex) < 60 else 'written'}")
     return 0
 

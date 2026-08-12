@@ -515,9 +515,18 @@ id = "resume-one-page"
 status = "enforced"
 title = "A rendered resume is one page"
 sources = [
-  { file = "CLAUDE.md", line = 179, quote = "One page is the CEILING" },
+  { file = "CLAUDE.md", line = 177, quote = "One page is the CEILING" },
   { file = ".claude/commands/apply.md", line = 31, quote = "checks the page count and the fill" },
 ]
+
+[[rules]]
+id = "acronym-expansion"
+status = "enforced"
+title = "An acronym from the posting may be reproduced, never expanded"
+sources = [
+  { note = "measured, not stated: two cohort 0d letters called the team Applied Machine Learning Ark where the posting says Data-AML-Engine Orchestration" },
+]
+note = "Unless the expansion appears in the posting too. reframe-vocabulary caught the live case BY ACCIDENT and the accident is measurable: it fired only because \"applied\" and \"ark\" appear in no vocabulary source, and against the same posting \"Advanced Machine Learning\", \"Automated Machine Learning\", and \"Adaptive Model Layer\" all pass it clean because every word in them appears somewhere. So the class was uncovered and one novel token tripped a check. Three or more letters only: two letter acronyms match any pair of consecutive capitalised words and the false positive rate is not worth it, while the fabrication risk lives in the longer internal ones."
 
 [[rules]]
 id = "letter-resume-consistency"
@@ -562,7 +571,7 @@ title = "The final page is filled to the floor, not merely within the ceiling"
 sources = [
   { note = "measured, not stated: resume-one-page was half the requirement. A ceiling with no floor catches overflow and is blind to a quarter-empty page." },
 ]
-note = "Applies to resumes only; [cover_letter] pdf_glob is exempt, because a letter has no entries to cut and one that fills a page is a letter nobody finishes. Floor is [cut] target_fill, calibrated against every one page cut of the master rather than guessed. Measured as the last baseline on the final page against the text block, inferring the block from the first baseline and equal top and bottom margins. The scale tops out near 101.5, not 100: see the comment on [cut]."
+note = "MEASURED 2026-08-12 against every one page entry set with skills fitted by rendering, because a rule that cannot fail must not sit in the enforced column: it CAN still fire, on 16 of the 24 sets. The suspicion was that the skills search pads every resume to the ceiling and kills the check. It does not. A skills line cannot pad a page that is missing entries: the pinned-only cut reaches 58.29% with all 32 skills emitted, and every one and two project cut lands between 73% and 93%. The seven cohort 0d resumes all read 101.28% because they all used the same maximal five entry set, not because the check is dead. This rule is in fact what enforces the entries-first ordering: a cut that stopped short of the largest set that fits falls under the floor and the gate refuses it. Applies to resumes only; [cover_letter] pdf_glob is exempt, because a letter has no entries to cut and one that fills a page is a letter nobody finishes. Floor is [cut] target_fill, calibrated against every one page cut of the master rather than guessed. Measured as the last baseline on the final page against the text block, inferring the block from the first baseline and equal top and bottom margins. The scale tops out near 101.5, not 100: see the comment on [cut]."
 
 [[rules]]
 id = "font-floor"
@@ -802,7 +811,7 @@ id = "no-auto-send"
 status = "declared"
 title = "Never auto-submit an application or auto-send an email"
 sources = [
-  { file = "CLAUDE.md", line = 229, quote = "Automate everything up to the moment of submissi" },
+  { file = "CLAUDE.md", line = 230, quote = "Automate everything up to the moment of submissi" },
   { file = ".claude/commands/apply.md", line = 53, quote = "Do NOT submit the application or send anything." },
 ]
 reason = "A property of operator behaviour, not of file contents."

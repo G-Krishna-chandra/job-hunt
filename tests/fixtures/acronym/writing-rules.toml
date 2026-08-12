@@ -1,0 +1,10 @@
+[meta]
+updated = "2026-08-12"
+
+[job_folder]
+root = "job-content"
+cover_tex = "letter.tex"
+
+[reframe]
+cover_letter_glob = "job-content/*/letter.tex"
+cover_letter_extra_source = "job-description.md"

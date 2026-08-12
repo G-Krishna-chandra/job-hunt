@@ -163,6 +163,46 @@ def fit_by_render(ordered, hit, keep_ids, grouped=False, max_pages=1):
     return lo
 
 
+def plan(bank, jd_text, ranked, cfg, prefer=None, grouped=False, max_pages=1):
+    """Place ENTRIES first, then fill the remaining space with skills.
+
+    -> (keep_ids, skills_count, ordered, hit)
+
+    Both --fit and the skills search consume the same page, so the order they run in
+    decides what gets dropped. Skills first is the wrong order: the line pads to the
+    largest prefix that holds one page, and an entry that would have fitted never
+    gets offered. A resume thin on experience carrying a long keyword list is worse
+    than one carrying an extra project.
+
+    So entries are fitted against the MINIMUM line the resume must carry, which is
+    the skills the posting itself names. Those are the keyword surface and are not
+    negotiable; everything after them is filler and waits its turn. Then the filler
+    fills whatever the entries left.
+    """
+    import cut_resume
+    lines = open(os.path.join(ROOT, "templates", "master-resume.tex"),
+                 encoding="utf-8").read().splitlines()
+    blocks, sections = cut_resume.parse(lines)
+    ordered, hit, _blocked = ordered_candidates(bank, jd_text, prefer=prefer)
+    work = os.path.join(ROOT, ".fit-work")
+
+    floor_line = render_line(emit(ordered, hit, len(hit), grouped)[0], grouped)
+
+    def pages_for(keep, skills_line):
+        candidate = cut_resume.substitute(cut_resume.cut(lines, set(keep)),
+                                          skills=skills_line)
+        return cut_resume.render_and_measure(candidate, work)[0]
+
+    keep = set(cut_resume.pinned_ids(lines, blocks, sections, cfg))
+    for bid in ranked:
+        if bid in keep or bid not in blocks:
+            continue
+        if pages_for(keep | {bid}, floor_line) <= max_pages:
+            keep.add(bid)
+    count = fit_by_render(ordered, hit, keep, grouped=grouped, max_pages=max_pages)
+    return keep, count, ordered, hit
+
+
 def render_line(emitted, grouped):
     """The LaTeX body of the Technologies entry."""
     esc = lambda t: t.replace("&", r"\&")

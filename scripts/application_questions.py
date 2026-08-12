@@ -243,6 +243,34 @@ def render(job, record, board, questions, error):
     return "\n".join(out)
 
 
+COVER_FIELD = re.compile(r"cover\s*letter", re.I)
+
+
+def cover_letter_accepted(board, questions, error):
+    """-> (accepted, reason). Read from the form where the form is readable.
+
+    Three answers, not two. Where the board exposes its questions, the presence of a
+    cover letter field is a FACT and a letter for a form with no such field is work
+    nobody asked for. Where it is not exposed, that is unknown rather than absent,
+    and the default is to write one, because a missing letter costs more than an
+    unused one.
+    """
+    if board in NOT_EXPOSED:
+        endpoint, _why = NOT_EXPOSED[board]
+        return None, (f"the {board} form is not readable ({endpoint}), so whether it "
+                      f"takes a letter is unknown; defaulting to writing one")
+    if error:
+        return None, f"could not read the form ({error}); defaulting to writing one"
+    for q in questions:
+        if COVER_FIELD.search(q.get("label", "")):
+            return True, (f'the form has a "{q["label"]}" field'
+                          f'{" and it is required" if q["required"] else ""}')
+    if questions:
+        return False, (f"the form exposes {len(questions)} questions and none of them "
+                       f"is a cover letter field")
+    return None, "the form exposes no questions at all; defaulting to writing one"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
     ap.add_argument("--job", required=True, help="job folder name under job-content/")
@@ -263,8 +291,23 @@ def main():
     path = os.path.join(job.dir, "application-questions.md")
     with open(path, "w", encoding="utf-8") as f:
         f.write(render(job, record, board, questions, error))
+
+    accepted, reason = cover_letter_accepted(board, questions, error)
+    record.setdefault("cover_letter", {})
+    record["cover_letter"]["accepted_by_form"] = accepted
+    record["cover_letter"]["form_evidence"] = reason
+    if accepted is False:
+        record["cover_letter"]["included"] = False
+        record["cover_letter"]["reason"] = reason
+    job.write_record(record)
+
     print(f"wrote {job.rel(path)}")
     print(f"  board {board}, {len(questions)} question(s) read from the form")
+    verdict = {True: "accepted, write one",
+               False: "NOT accepted by this form, skip it",
+               None: "unknown, defaulting to writing one"}[accepted]
+    print(f"  cover letter: {verdict}")
+    print(f"      {reason}")
     return 0
 
 

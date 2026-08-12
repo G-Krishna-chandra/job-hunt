@@ -909,6 +909,87 @@ def check_letter_resume_consistency(root, cfg):
     return findings
 
 
+ACRONYM_RE = re.compile(r"\b[A-Z][A-Z0-9]{2,6}\b")
+WORD_RE = re.compile(r"[A-Za-z][A-Za-z'&+.-]*")
+
+
+def check_acronym_expansion(root, cfg):
+    """An acronym from the posting may be reproduced, never expanded.
+
+    Unless the expansion appears in the posting too. A posting is dense with internal
+    acronyms, and expanding one into a plausible wrong expansion is a fabrication
+    that reads completely fluently: "Applied Machine Learning Ark" for a team the
+    posting calls "Data-AML-Engine Orchestration" was written into two letters here
+    and would have gone to the team that named itself.
+
+    reframe-vocabulary caught that one BY ACCIDENT, and the accident is measurable.
+    It fired because "applied" and "ark" happen to appear in no vocabulary source.
+    Measured against the same posting, "Advanced Machine Learning", "Automated
+    Machine Learning", and "Adaptive Model Layer" all pass it clean, because every
+    word in them appears somewhere in the sources. So the class was uncovered and one
+    novel token tripped a check.
+
+    Three or more letters only. Two letter acronyms match any pair of consecutive
+    capitalised words and the false positive rate is not worth it; the fabrication
+    risk lives in the longer internal ones.
+    """
+    jf = cfg.get("job_folder", {})
+    rf = cfg.get("reframe", {})
+    if not (jf and rf.get("cover_letter_glob")):
+        return []
+    jd_name = rf.get("cover_letter_extra_source", "job-description.md")
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    findings = []
+    for path in sorted(glob.glob(os.path.join(root, rf["cover_letter_glob"]))):
+        jd_path = os.path.join(os.path.dirname(path), jd_name)
+        if not os.path.exists(jd_path):
+            continue
+        jd_text = "\n".join(read_lines(jd_path))
+        jd_flat = " ".join(jd_text.split()).lower()
+        acronyms = {a for a in ACRONYM_RE.findall(jd_text)}
+        if not acronyms:
+            continue
+        lines = read_lines(path)
+        allowed, _ = parse_pragmas(lines, path)
+        starts = [i for i, l in enumerate(lines, 1) if "%% BODY START" in l]
+        ends = [i for i, l in enumerate(lines, 1) if "%% BODY END" in l]
+        lo, hi = (starts[0], ends[0]) if starts and ends else (0, len(lines) + 1)
+
+        words = []
+        for i, line in enumerate(lines, 1):
+            if not (lo < i < hi):
+                continue
+            code = re.sub(r"(?<!\\)%.*$", "", line)
+            code = re.sub(r"\\[A-Za-z@]+", " ", code)
+            for m in WORD_RE.finditer(code):
+                words.append((m.group(0), i))
+
+        found = []
+        for acronym in sorted(acronyms):
+            n = len(acronym)
+            for start in range(len(words) - n + 1):
+                window = words[start:start + n]
+                # Real words only. The pronoun "I" is a capitalised word in English
+                # and matched "Rite Software I" against an acronym RSI in a posting,
+                # which is noise rather than an expansion.
+                if not all(w[0][:1].isupper() and len(w[0]) > 1 for w in window):
+                    continue
+                if "".join(w[0][0] for w in window).upper() != acronym:
+                    continue
+                phrase = " ".join(w[0] for w in window)
+                if phrase.lower() in jd_flat:
+                    continue                     # the posting expands it itself
+                found.append(Finding(
+                    "acronym-expansion", path, window[0][1], 1,
+                    f'"{phrase}" expands the posting\'s acronym "{acronym}", and the '
+                    f"posting never writes it out. Reproduce an acronym verbatim or "
+                    f"leave it alone; a wrong expansion reads fluently and is a "
+                    f"fabrication about the reader's own team",
+                ))
+        findings += suppress(found, allowed)
+    return findings
+
+
 def check_cover_letter_length(root, cfg):
     """A cover letter's body sits inside a word range.
 
@@ -1077,7 +1158,7 @@ IMPLEMENTED = {
     "tex-markup-shorthand",
     "stale-citation", "reframe-vocabulary", "cover-letter-length",
     "skill-provenance", "followup-window", "contact-verification",
-    "letter-resume-consistency",
+    "letter-resume-consistency", "acronym-expansion",
 }
 
 
@@ -1121,7 +1202,8 @@ def lint(root, cfg, paths=None):
                       check_rule_file_wiring, check_tex_markup_shorthands,
                       check_reframe_vocabulary, check_cover_letter_length,
                       check_skill_provenance, check_followup_window,
-                      check_contact_verification, check_letter_resume_consistency):
+                      check_contact_verification, check_letter_resume_consistency,
+                      check_acronym_expansion):
             findings += [f for f in check(root, cfg)
                          if os.path.abspath(f.path) in wanted]
         return findings
@@ -1140,6 +1222,7 @@ def lint(root, cfg, paths=None):
     findings += check_followup_window(root, cfg)
     findings += check_contact_verification(root, cfg)
     findings += check_letter_resume_consistency(root, cfg)
+    findings += check_acronym_expansion(root, cfg)
     findings += check_citations(root, cfg)
     for pdf in _pipeline_pdfs(root, cfg):
         findings += check_pdf(pdf, cfg)

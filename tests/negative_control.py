@@ -66,6 +66,10 @@ CONTROLS = {
     # line 2 names a skill that IS on the line and must not fire; line 3 names one
     # that is not, which is the Dynamo Docker contradiction reproduced
     "letter-resume-consistency": [(["--root", f"{FIX}/letter_consistency"], 3)],
+    # line 2 reproduces AML verbatim and must not fire; line 3 expands it into a
+    # phrase the posting never writes; line 4 uses an expansion the posting DOES
+    # write and must not fire
+    "acronym-expansion":    [(["--root", f"{FIX}/acronym"], 3)],
     "skill-provenance":     [(["--root", f"{FIX}/skill_provenance"], 3)],
     "cover-letter-length":  [(["--root", f"{FIX}/cover_letter_length"], 1)],
 }

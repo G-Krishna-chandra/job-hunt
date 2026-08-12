@@ -164,17 +164,15 @@ Everything for one application goes in `job-content/<Company> - <Role>/`. The
 recipient facing filenames are the same for every application on purpose; a resume
 named after the company reads as mass applied.
 
-Prefer `--fit` over `--keep`. It starts from the pinned entries and adds ranked ones
-while the document still holds one page, which is what solves the fill problem
-below. `--keep` is for reproducing a decision already made.
+ENTRIES ARE PLACED FIRST, then skills fill what is left. Both consume the same page,
+and padding the keyword line before placing entries drops an entry that would have
+fitted: measured, rank mlcompiler,hackmarket,technologies,cris,homeability loses the
+entire Technologies section that way. `scripts/generate.py --rank` does both stages
+in the right order. `--keep` is for reproducing a decision already made.
 
-    .venv/bin/python scripts/select_skills.py --job "<folder>" \
-        --keep <the ids the cut keeps> \
-        --prefer systems_ml,languages,infrastructure,data
-    .venv/bin/python scripts/cut_resume.py --fit --rank <id,id,id> \
-        --skills "<the line select_skills printed>" \
-        --coursework "<4-6 items for the primary tag>" \
-        --out "job-content/<folder>/Your Full Name's Resume.tex"
+    .venv/bin/python scripts/generate.py --job "<folder>" \
+        --rank <id,id,id> --prefer systems_ml,languages,infrastructure,data \
+        --coursework "<4-6 items for the primary tag>" --primary <tag>
 
 One page is the CEILING. `[cut] target_fill` in writing-rules.toml is the FLOOR, and
 a cut that underfills is a defect, not a near miss: it wastes space an entry could
@@ -196,9 +194,12 @@ selected from and reordered and may never gain an item; that is what
 `select_skills.py` does, and `skill-provenance` refuses any skill whose `used_in` is
 empty. If a cut still overflows, say which entry you would cut next and why.
 
-### 5. Write the cover letter
-Generate one whenever the posting asks for it, says optional, or is silent. Skip it
-only when the form has no upload field, and record why in `application.json`.
+### 5. Write the cover letter, if the form takes one
+CHECK BEFORE WRITING. `scripts/application_questions.py` reads the form where the
+board exposes it and records `cover_letter.accepted_by_form`: true, false, or null
+for unknown. A letter for a form with no letter field is work nobody asked for, and
+roughly half this window is Workday. Skip on false and record the reason; write on
+true or null, because a missing letter costs more than an unused one.
 
     .venv/bin/python scripts/cover_letter.py --new "<folder>" --addressee "<name>"
 

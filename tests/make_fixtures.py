@@ -285,6 +285,37 @@ def main():
         "%% BODY END\n"
     ))
 
+    # --- acronym-expansion: the live case, reproduced --------------------------
+    # The posting says "Data-AML-Engine Orchestration" and never writes AML out.
+    # Line 2 reproduces the acronym verbatim and must not fire. Line 3 expands it
+    # into "Applied Machine Learning", which is what went into two real letters.
+    # Line 4 writes "Model as a Service", which the posting DOES expand, so it must
+    # not fire either: that is the branch that keeps the rule from banning every
+    # expansion rather than the invented ones.
+    write("acronym/writing-rules.toml", (
+        "[meta]\n"
+        'updated = "2026-08-12"\n'
+        "\n"
+        "[job_folder]\n"
+        'root = "job-content"\n'
+        'cover_tex = "letter.tex"\n'
+        "\n"
+        "[reframe]\n"
+        'cover_letter_glob = "job-content/*/letter.tex"\n'
+        'cover_letter_extra_source = "job-description.md"\n'
+    ))
+    write("acronym/job-content/Probe - Engineer/job-description.md", (
+        "The Data-AML-Engine Orchestration team builds serving infrastructure.\n"
+        "We offer MaaS, or Model as a Service, to downstream users.\n"
+    ))
+    write("acronym/job-content/Probe - Engineer/letter.tex", (
+        "%% BODY START\n"
+        "I am applying to the Data-AML-Engine Orchestration team.\n"
+        "I have followed the Applied Machine Learning group for a while.\n"
+        "Your Model as a Service offering is the part I find most interesting.\n"
+        "%% BODY END\n"
+    ))
+
     # --- path safety: a job name carrying every character that breaks a shell --
     # Not a mini repo for the linter. tests/path_control.py drives the real cutter,
     # the real renderer, and the real gate against this name. A comma, an
