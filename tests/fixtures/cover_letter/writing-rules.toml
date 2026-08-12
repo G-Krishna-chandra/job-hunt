@@ -1,0 +1,11 @@
+[meta]
+updated = "2026-08-12"
+
+[cover_letter]
+min_words = 3
+max_words = 400
+
+[reframe]
+cover_letter_glob = "job-content/*/letter.tex"
+cover_letter_extra_source = "job-description.md"
+vocabulary_sources = ["master.tex"]

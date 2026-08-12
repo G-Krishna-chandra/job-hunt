@@ -506,12 +506,27 @@ def _tex_tokens(text):
     return {t.lower().strip(".,") for t in TOKEN_RE.findall(text)}
 
 
+def _vocabulary(root, sources):
+    vocab = set()
+    for rel in sources:
+        path = os.path.join(root, rel)
+        if os.path.exists(path):
+            vocab |= _tex_tokens("\n".join(read_lines(path)))
+    return vocab
+
+
 def check_reframe_vocabulary(root, cfg):
     """A tailored resume may reorder, drop, and re-emphasise. It may not introduce.
 
     Enforced as a vocabulary subset, which is the rule stated literally rather than
     a guess at which tokens look like a technology. Anything in a tailored .tex that
-    appears in neither the master nor the content library is reported.
+    appears in none of the sources is reported.
+
+    A cover letter gets one more source, the fetched posting sitting in its own
+    folder, because a letter legitimately names the company, the team, and the
+    product, and none of those appear on a resume. That is a real widening and it is
+    bounded to that one file: the letter may say what the posting says, not what a
+    generator wishes it said.
 
     What it cannot catch, stated because a checker whose blind spots are unwritten
     gets trusted past its range:
@@ -522,20 +537,39 @@ def check_reframe_vocabulary(root, cfg):
         both numbers are already in the vocabulary
       - a word that appears in the master inside a package name or a URL label and
         is reused as prose
+      - a padded skills line. content/portfolio.yaml is a vocabulary source, so
+        every entry in the skills bank is permitted vocabulary by construction. The
+        used_in provenance check is what holds that line honest, not this rule.
     It catches exactly one thing: a token that was not there before.
     """
     rf = cfg.get("reframe", {})
     sources = rf.get("vocabulary_sources", [])
-    pattern = rf.get("tailored_glob")
-    if not sources or not pattern:
+    if not sources:
         return []
-    vocab = set()
-    for rel in sources:
-        path = os.path.join(root, rel)
-        if os.path.exists(path):
-            vocab |= _tex_tokens("\n".join(read_lines(path)))
+    base = _vocabulary(root, sources)
+    extra_name = rf.get("cover_letter_extra_source")
     findings = []
-    for path in sorted(glob.glob(os.path.join(root, pattern))):
+    targets = []
+    for pattern in (rf.get("tailored_glob"), rf.get("cover_letter_glob")):
+        if not pattern:
+            continue
+        is_letter = pattern == rf.get("cover_letter_glob")
+        for path in sorted(glob.glob(os.path.join(root, pattern))):
+            targets.append((path, is_letter))
+
+    for path, is_letter in targets:
+        vocab = set(base)
+        if is_letter and extra_name:
+            extra = os.path.join(os.path.dirname(path), extra_name)
+            if not os.path.exists(extra):
+                findings.append(Finding(
+                    "reframe-vocabulary", path, 1, 1,
+                    f"this cover letter has no {extra_name} beside it, so the "
+                    f"posting's own words cannot be told apart from invented ones; "
+                    f"fetch the posting into the job folder first",
+                ))
+                continue
+            vocab |= _tex_tokens("\n".join(read_lines(extra)))
         lines = read_lines(path)
         allowed, _ = parse_pragmas(lines, path)
         found = []
@@ -544,11 +578,46 @@ def check_reframe_vocabulary(root, cfg):
                 col = line.lower().find(tok)
                 found.append(Finding(
                     "reframe-vocabulary", path, i, max(col, 0) + 1,
-                    f'"{tok}" appears in this tailored resume and in neither the '
-                    f"master nor the content library; a tailored file's vocabulary "
-                    f"is a subset of the master's, never a superset",
+                    f'"{tok}" appears in this tailored file and in none of its '
+                    f"vocabulary sources; a tailored file's vocabulary is a subset "
+                    f"of what it was drawn from, never a superset",
                 ))
         findings += suppress(found, allowed)
+    return findings
+
+
+def check_cover_letter_length(root, cfg):
+    """A cover letter's body sits inside a word range.
+
+    The sources disagree, which is recorded on the rule rather than smoothed over:
+    one argues for under 200 words, and a survey of 625 hiring managers reports a
+    preference for around 400. The range here is a judgment between them, and it is
+    enforced because a word count is one of the few things about a letter that IS
+    mechanically checkable. Measured between the body markers, so furniture cannot
+    buy or cost room.
+    """
+    cl = cfg.get("cover_letter", {})
+    lo, hi = cl.get("min_words"), cl.get("max_words")
+    pattern = cfg.get("reframe", {}).get("cover_letter_glob")
+    if not (lo and hi and pattern):
+        return []
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import cover_letter
+    findings = []
+    for path in sorted(glob.glob(os.path.join(root, pattern))):
+        lines = read_lines(path)
+        allowed, _ = parse_pragmas(lines, path)
+        try:
+            n = cover_letter.word_count(path)
+        except SystemExit as e:
+            findings.append(Finding("cover-letter-length", path, 1, 1, str(e)))
+            continue
+        if not lo <= n <= hi:
+            findings += suppress([Finding(
+                "cover-letter-length", path, 1, 1,
+                f"body is {n} words, outside the {lo} to {hi} range; "
+                f"{'too short to carry a metric with its conditions' if n < lo else 'long enough that the reader stops'}",
+            )], allowed)
     return findings
 
 
@@ -647,6 +716,11 @@ def check_pdf(path, cfg):
                     f"PDF allowlist",
                 ))
     floor = cfg.get("cut", {}).get("target_fill")
+    cover_glob = cfg.get("cover_letter", {}).get("pdf_glob")
+    if cover_glob and fnmatch.fnmatch(
+            os.path.relpath(os.path.abspath(path), ROOT).replace(os.sep, "/"),
+            cover_glob):
+        floor = None            # a letter's length is its word count, not its fill
     if floor:
         try:
             fill = pdf_text.page_fill(path)
@@ -678,7 +752,7 @@ IMPLEMENTED = {
     "internal-only-tracked", "orphan-rule-file", "pdf-banned-codepoint",
     "pdf-unknown-non-ascii", "resume-one-page", "resume-page-fill",
     "tex-markup-shorthand",
-    "stale-citation", "reframe-vocabulary",
+    "stale-citation", "reframe-vocabulary", "cover-letter-length",
 }
 
 
@@ -723,6 +797,7 @@ def lint(root, cfg, paths=None):
     findings += check_rule_file_wiring(root, cfg)
     findings += check_tex_markup_shorthands(root, cfg)
     findings += check_reframe_vocabulary(root, cfg)
+    findings += check_cover_letter_length(root, cfg)
     findings += check_citations(root, cfg)
     for pdf in _pipeline_pdfs(root, cfg):
         findings += check_pdf(pdf, cfg)

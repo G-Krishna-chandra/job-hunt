@@ -289,6 +289,59 @@ def main():
         "\\item Built the serving stack on Kubernetes.\n"
     ))
 
+    # --- cover letter: vocabulary widened by the posting, and only by it -------
+    # Line 3 names a framework that is in neither the master nor the posting and
+    # must fail. Line 2 uses "Dynamo", which appears ONLY in the posting beside it,
+    # and must pass: that is the widening this scope exists for, and without the
+    # passing line the fixture would prove only that the check fires on everything.
+    write("cover_letter/writing-rules.toml", (
+        "[meta]\n"
+        'updated = "2026-08-12"\n'
+        "\n"
+        "[cover_letter]\n"
+        "min_words = 3\n"
+        "max_words = 400\n"
+        "\n"
+        "[reframe]\n"
+        'cover_letter_glob = "job-content/*/letter.tex"\n'
+        'cover_letter_extra_source = "job-description.md"\n'
+        'vocabulary_sources = ["master.tex"]\n'
+    ))
+    write("cover_letter/master.tex", (
+        "% master vocabulary. Wide enough that ordinary connecting words are not\n"
+        "% themselves findings, or the fixture would hold six violations and prove\n"
+        "% nothing about the one it is for.\n"
+        "\\item I built the serving stack on a cluster and also benchmarked "
+        "continuous batching.\n"
+    ))
+    write("cover_letter/job-content/Probe - Engineer/job-description.md", (
+        "We are hiring for Dynamo, our distributed inference platform.\n"
+    ))
+    write("cover_letter/job-content/Probe - Engineer/letter.tex", (
+        "%% BODY START\n"
+        "I benchmarked continuous batching on the Dynamo serving stack.\n"
+        "I also built the stack on Kubernetes.\n"
+        "%% BODY END\n"
+    ))
+
+    # --- cover-letter-length: body outside the configured range ---------------
+    write("cover_letter_length/writing-rules.toml", (
+        "[meta]\n"
+        'updated = "2026-08-12"\n'
+        "\n"
+        "[cover_letter]\n"
+        "min_words = 250\n"
+        "max_words = 350\n"
+        "\n"
+        "[reframe]\n"
+        'cover_letter_glob = "job-content/*/letter.tex"\n'
+    ))
+    write("cover_letter_length/job-content/Probe - Engineer/letter.tex", (
+        "%% BODY START\n"
+        "Far too short to carry a metric with the conditions it was measured under.\n"
+        "%% BODY END\n"
+    ))
+
     # --- PDF fixtures: .tex sources, rendered by the negative control run ---
     # Built from the master's own preamble, so a fixture renders under the same
     # font, encoding, and geometry as a real resume. A fixture with its own

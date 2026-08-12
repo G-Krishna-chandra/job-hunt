@@ -53,7 +53,11 @@ CONTROLS = {
     "stale-citation":       [(["--root", f"{FIX}/stale_citation"], 9)],
     # line 2 reorders the master's words and must pass; line 3 adds Kubernetes,
     # which the Dynamo posting asks for and which the user has never used
-    "reframe-vocabulary":   [(["--root", f"{FIX}/reframe"], 3)],
+    "reframe-vocabulary":   [(["--root", f"{FIX}/reframe"], 3),
+                             # line 2 uses a word found only in the posting beside
+                             # it and must pass; line 3 names a framework in neither
+                             (["--root", f"{FIX}/cover_letter"], 3)],
+    "cover-letter-length":  [(["--root", f"{FIX}/cover_letter_length"], 1)],
 }
 
 # Fixtures that must produce no findings at all.

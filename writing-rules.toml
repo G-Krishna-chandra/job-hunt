@@ -312,6 +312,27 @@ scope = "source"
 # own folder, because a letter legitimately names the company, the team, and the
 # product, and none of those appear on a resume. Nothing beyond these four.
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# Cover letters. Length is DISPUTED in the sources and this range is a judgment
+# between them, not a consensus: one argues for under 200 words, and a survey of
+# 625 hiring managers reports a preference for around 400. Recorded here and on the
+# cover-letter-length rule so the number is not mistaken for a settled finding.
+#
+# Enforced anyway, because a word count is one of the very few things about a letter
+# that is mechanically checkable, and an unbounded letter is the failure mode a
+# generator falls into. Measured between the %% BODY START and %% BODY END markers,
+# so a longer address block cannot quietly buy room for a longer letter.
+# ---------------------------------------------------------------------------
+[cover_letter]
+min_words = 250
+max_words = 350
+# The fill floor does NOT apply to a letter. resume-page-fill exists because an
+# underfilled resume wastes space a cut entry could have occupied; a letter has no
+# entries to cut, and one that fills a page is a letter nobody finishes. Its length
+# is governed by the word count above instead. resume-one-page still applies: a
+# letter running to two pages is the same defect as a resume doing it.
+pdf_glob = "job-content/*/Your Full Name's Cover Letter.pdf"
+
 [reframe]
 tailored_glob = "job-content/*/Your Full Name's Resume.tex"
 cover_letter_glob = "job-content/*/Your Full Name's Cover Letter.tex"
@@ -443,13 +464,22 @@ sources = [
 ]
 
 [[rules]]
+id = "cover-letter-length"
+status = "enforced"
+title = "A cover letter's body is 250 to 350 words"
+sources = [
+  { note = "disputed: one source argues under 200 words, a survey of 625 hiring managers reports a preference for about 400. The range is a judgment between them and is recorded as such rather than presented as a consensus." },
+]
+note = "Measured between the body markers, so furniture cannot buy or cost room. This is the rare rule about a letter that a machine can check at all; specificity of the opening, one quantified result per body paragraph, and not restating the resume are all real requirements and none of them is checkable, so they live in the structure the scaffold writes into the file as comments."
+
+[[rules]]
 id = "reframe-vocabulary"
 status = "enforced"
 title = "A tailored resume's vocabulary is a subset of the master's"
 sources = [
   { note = "reframing is permitted and bounded; enforce it rather than promise it" },
 ]
-note = "Catches exactly one thing: a token that was not there before. It cannot catch a false claim assembled from words already present, a reordering that implies something untrue, or a figure moved from the project that earned it."
+note = "Catches exactly one thing: a token that was not there before. It cannot catch a false claim assembled from words already present, a reordering that implies something untrue, or a figure moved from the project that earned it. It also cannot catch a padded skills line, because content/portfolio.yaml is itself a vocabulary source, so every entry in the skills bank is permitted vocabulary by construction; the used_in provenance check is what holds that line honest. A cover letter is additionally allowed the words of the posting sitting in its own folder, which is a real widening bounded to that one file."
 
 [[rules]]
 id = "resume-page-fill"
@@ -458,7 +488,7 @@ title = "The final page is filled to the floor, not merely within the ceiling"
 sources = [
   { note = "measured, not stated: resume-one-page was half the requirement. A ceiling with no floor catches overflow and is blind to a quarter-empty page." },
 ]
-note = "Floor is [cut] target_fill, calibrated against every one page cut of the master rather than guessed. Measured as the last baseline on the final page against the text block, inferring the block from the first baseline and equal top and bottom margins. The scale tops out near 101.5, not 100: see the comment on [cut]."
+note = "Applies to resumes only; [cover_letter] pdf_glob is exempt, because a letter has no entries to cut and one that fills a page is a letter nobody finishes. Floor is [cut] target_fill, calibrated against every one page cut of the master rather than guessed. Measured as the last baseline on the final page against the text block, inferring the block from the first baseline and equal top and bottom margins. The scale tops out near 101.5, not 100: see the comment on [cut]."
 
 [[rules]]
 id = "font-floor"

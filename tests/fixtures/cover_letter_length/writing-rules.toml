@@ -1,0 +1,9 @@
+[meta]
+updated = "2026-08-12"
+
+[cover_letter]
+min_words = 250
+max_words = 350
+
+[reframe]
+cover_letter_glob = "job-content/*/letter.tex"
