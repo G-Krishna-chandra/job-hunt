@@ -175,7 +175,14 @@ def main():
         print("\n  emitted, with provenance:")
         for s, was_hit in trace:
             mark = "JD" if was_hit else "  "
-            print(f"    {mark}  {s['name']:<38} used_in: {', '.join(s['used_in'])}")
+            ev = s.get("evidence", "production")
+            # Printed because the Technologies line is exempt from the
+            # evaluated/production distinction and PROSE is not. Seeing "evaluated"
+            # here is the reminder that a bullet or a letter naming this skill has
+            # to say evaluated, compared, or benchmarked.
+            flag = "" if ev == "production" else f"   [{ev}: say evaluated in prose]"
+            print(f"    {mark}  {s['name']:<38} used_in: "
+                  f"{', '.join(s['used_in'])}{flag}")
         if blocked:
             print("\n  blocked, used_in is empty, cannot be emitted at any cap:")
             for s in blocked:

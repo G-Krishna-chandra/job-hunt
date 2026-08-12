@@ -71,6 +71,8 @@ class Job:
         self.outreach = os.path.join(self.dir, jf["outreach"])
         self.jd = os.path.join(self.dir, jf["jd"])
         self.record = os.path.join(self.dir, jf["record"])
+        self.questions = os.path.join(self.dir, jf.get(
+            "questions", "application-questions.md"))
 
     @classmethod
     def for_posting(cls, company, role, cfg=None):

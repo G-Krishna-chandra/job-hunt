@@ -303,7 +303,7 @@ def gate(args):
         for path in (job.resume_tex, job.cover_tex):
             if os.path.exists(path):
                 tex_targets.append(path)
-        for path in (job.outreach, job.record):
+        for path in (job.outreach, job.record, job.questions):
             if os.path.exists(path):
                 source_targets.append(path)
         if os.path.exists(job.jd):

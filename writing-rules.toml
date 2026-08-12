@@ -239,6 +239,7 @@ cover_pdf = "Your Full Name's Cover Letter.pdf"
 outreach = "outreach.md"
 jd = "job-description.md"
 record = "application.json"
+questions = "application-questions.md"
 
 # ---------------------------------------------------------------------------
 # ARTIFACT REGISTRY. /apply must produce nothing that is not listed here. A run
@@ -289,6 +290,11 @@ scope = "source"
 pattern = "job-content/*/job-description.md"
 kind = "fetched job description, verbatim; the cover letter's extra vocabulary source"
 scope = "input"
+
+[[artifacts.registry]]
+pattern = "job-content/*/application-questions.md"
+kind = "the form's questions and drafted answers; pasted by hand, never submitted"
+scope = "source"
 
 [[artifacts.registry]]
 pattern = "job-content/*/application.json"
@@ -345,17 +351,27 @@ scope = "source"
 # at big companies. Ordering matters because recruiter search and human skim both
 # read left to right.
 #
-# cap_chars is MEASURED, not chosen. Rendered against the fullest cut --fit produces
-# for the Dynamo posting, which sits at 101.28% fill with no slack: a payload of 170
-# characters keeps it on one page and 175 spills to two. The master's own line is
-# 172 characters, so the master already sits at the practical limit, which is the
-# right place for the file that holds the true superset and is never sent. The cap
-# also happens to be about two rendered lines, which is the other half of the point:
-# a skills section running four or five lines reads as stuffing to a human even when
-# every item is true, and it dilutes the items that matter.
+# cap_chars is MEASURED, not chosen, and it is a PROXY. The real constraint is how
+# many lines the payload wraps to, and character count predicts that only roughly:
+# two postings produced payloads of 160 and 170 characters and the SHORTER one
+# spilled the page, because where the words break depends on the words. So the cap is
+# set to the value that held for every case measured rather than to the largest that
+# held for one.
 #
-# Re-measure this if the master's geometry changes. It is a property of the page,
-# not a preference.
+# Measured 2026-08-12 against the fullest cut --fit produces, which sits at 101.28%
+# fill with no slack. Largest safe cap: 172 for the Dynamo posting, 166 for the path
+# control's posting. 166 holds for both. The first measurement used a repeated filler
+# token, which packs differently from real item names and gave 170; that number was
+# wrong for exactly the reason above, and this one is measured on real bank content.
+#
+# The cap is a first bound, not the authority. The gate renders the tailored file and
+# refuses on the page count, so a payload that wraps badly is caught there rather
+# than shipped. If a posting is refused for spilling, lower this and re-measure; do
+# not raise it because one posting happened to fit.
+#
+# It also happens to be about two rendered lines, which is the other half of the
+# point: a skills section running four or five lines reads as stuffing to a human
+# even when every item is true, and it dilutes the items that matter.
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
 # Outreach. Apply first, then reach out referencing the application.
@@ -371,7 +387,7 @@ followup_max_days = 7
 verification_values = ["confirmed", "hunter verified", "hunter rejected", "unverified guess"]
 
 [skills]
-cap_chars = 170
+cap_chars = 166
 bank = "skills_bank"
 
 [cover_letter]
@@ -519,7 +535,7 @@ id = "skill-provenance"
 status = "enforced"
 title = "Every skill on a tailored resume traces to an entry that used it"
 sources = [
-  { file = "content/portfolio.yaml", line = 57, quote = "used_in is the provenance, and it is load bearing" },
+  { file = "content/portfolio.yaml", line = 73, quote = "used_in is the provenance, and it is load bearing" },
 ]
 note = "The anti-stuffing rule. reframe-vocabulary CANNOT do this job and must not be mistaken for doing it: content/portfolio.yaml is one of its vocabulary sources, so anything written into the skills bank is permitted vocabulary by construction and a padded bank sails through it. What is checked here is provenance, that the emitted name is in the bank and its used_in names at least one entry. Five entries in the bank sit at used_in = [] today, claimed on the master and evidenced by nothing in the library, and are blocked from every tailored resume until that is fixed."
 
@@ -742,11 +758,19 @@ reason = "Catching a claim made by implication is semantic. The blocks are enfor
 [[rules]]
 id = "evaluated-not-used"
 status = "declared"
-title = "Say evaluated, not used, for keywords listed evaluated_only"
+title = "Say evaluated, not used, for anything marked evaluated rather than production"
 sources = [
-  { note = "content/rite-internship.yaml generation_rules" },
+  { note = "content/rite-internship.yaml generation_rules, keywords.evaluated_only" },
+  { file = "content/portfolio.yaml", line = 59, quote = "PROSE say evaluated, compared, or benchmarked" },
 ]
-reason = "Requires knowing which sense a keyword carries in a sentence."
+reason = """Requires knowing which sense a keyword carries in a sentence, which is why \
+it is declared and read rather than grepped. Extended 2026-08-12 from the Rite dossier's \
+evaluated_only keywords to the skills bank's evidence field, which works the same way: a \
+skill marked evaluated was compared or benchmarked, not shipped, and prose must say so. \
+The Technologies line is deliberately exempt, because it claims familiarity rather than \
+production ownership and benchmarking a vector store against another clears that bar. The \
+four retrieval skills are the live case: all four were used at Satven during a comparison, \
+and which one shipped is unrecorded, so all four are marked evaluated until the user says."""
 
 [[rules]]
 id = "followup-window"
