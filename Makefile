@@ -1,21 +1,38 @@
 # Hand run entry point. Same checker as the /apply gate and the pre-commit hook.
-.PHONY: lint controls characterize manifest
+.PHONY: lint controls paths characterize manifest tracker due
 
 PY := .venv/bin/python
+# One path per invocation, quoted here rather than at the call site, because every
+# artifact filename now holds a space and an apostrophe. For several paths, pipe
+# them in NUL delimited the way the pre-commit hook does.
 PATHS ?=
+JOB ?=
 
-lint:                 ## sweep the repo, or PATHS="a.md b.pdf" to cover ignored files
+lint:                 ## sweep the repo, or PATHS='job-content/.../x.tex' for one ignored file
 ifeq ($(PATHS),)
 	$(PY) scripts/lint_writing.py
 else
-	$(PY) scripts/lint_writing.py --paths $(PATHS)
+	$(PY) scripts/lint_writing.py --paths "$(PATHS)"
 endif
 
 controls:             ## every rule demonstrated capable of failing, printed first
 	$(PY) tests/negative_control.py
+
+paths:                ## the whole loop against a job name built to break quoting
+	$(PY) tests/path_control.py
 
 characterize:         ## re-measure what pdflatex does to text
 	$(PY) tests/characterize_tex.py
 
 manifest:             ## regenerate WRITING-RULES.md from the config
 	$(PY) scripts/lint_writing.py --manifest
+
+tracker:              ## regenerate jobs/tracker.csv from the application records
+	$(PY) scripts/application.py --tracker
+
+due:                  ## applications whose follow-up is due today
+	$(PY) scripts/application.py --due
+
+gate:                 ## gate one job folder: make gate JOB='NVIDIA - ...'
+	$(PY) scripts/apply_gate.py --snapshot
+	$(PY) scripts/apply_gate.py --run --job "$(JOB)"

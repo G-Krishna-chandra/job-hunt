@@ -222,6 +222,29 @@ def _repack_object_stream(data, old, new):
     return data[: m.start(2)] + head + b"stream\n" + packed + b"\nendstream\n" + data[m.end(2):]
 
 
+def _overrun_length(data):
+    """Make the first real stream claim more bytes than it has."""
+    m = re.search(rb"/Length\s+(\d+)([^0-9])", data)
+    if not m:
+        raise RuntimeError("no direct /Length in the render to mutate")
+    bigger = str(int(m.group(1)) + 6000).encode()
+    return data[:m.start(1)] + bigger + data[m.end(1):]
+
+
+def _miscount_objstm(data):
+    """Make the object stream declare one fewer object than its header holds."""
+    m = re.search(rb"/Type\s*/ObjStm(.{0,120}?)/N\s+(\d+)", data, re.S)
+    if not m:
+        m = re.search(rb"/N\s+(\d+)(.{0,120}?)/Type\s*/ObjStm", data, re.S)
+        if not m:
+            raise RuntimeError("no object stream in the render to mutate")
+        grp = 1
+    else:
+        grp = 2
+    fewer = str(int(m.group(grp)) - 1).encode().rjust(len(m.group(grp)))
+    return data[:m.start(grp)] + fewer + data[m.end(grp):]
+
+
 def check_extractor_refusals(master_pdf):
     """Every refusal in scripts/pdf_text.py demonstrated capable of firing.
 
@@ -243,14 +266,16 @@ def check_extractor_refusals(master_pdf):
         ("page tree disagrees with the scan", "page_count",
          lambda d: _repack_object_stream(d, b"/Pages 21 0 R", b"/Pages 91 0 R"),
          "cannot be trusted"),
-        ("stream overruns its /Length", "extract_text",
-         lambda d: d.replace(b"/Length 3007", b"/Length 9007", 1),
+        # Computed from the file rather than hardcoded. These were literal byte
+        # patterns until the master's typography changed and the content stream
+        # stopped being 3007 bytes, at which point the control silently stopped
+        # mutating anything and reported the reader as broken.
+        ("stream overruns its /Length", "extract_text", _overrun_length,
          "does not reach an endstream"),
         ("stream never closes", "extract_text",
          lambda d: d.replace(b"endstream", b"endstreaX", 1),
          "truncated"),
-        ("object stream miscounts itself", "extract_text",
-         lambda d: d.replace(b"/N 49", b"/N 48", 1),
+        ("object stream miscounts itself", "extract_text", _miscount_objstm,
          "pairs"),
     ]
     lines, failed = [], 0

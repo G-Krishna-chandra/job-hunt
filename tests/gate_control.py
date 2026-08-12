@@ -27,7 +27,8 @@ OUTREACH = "outreach/_gate_control.md"
 # A real tailored cut, because the .tex path's whole claim is that what the user
 # sends is what was checked. Cutting a fresh one per run would test the cutter
 # rather than the gate.
-TEX = "resumes/NVIDIA_Dynamo_SWE_Intern.tex"
+JOB = "NVIDIA - Software Engineering Intern, Dynamo"
+TEX = f"job-content/{JOB}/Your Full Name's Resume.tex"
 EN_DASH, EM_DASH = "\u2013", "\u2014"
 # Assembled so this file carries no live pragma of its own.
 PRAGMA = "writing-" + "lint:"
@@ -178,12 +179,14 @@ def main():
               f"exit={proc.returncode} (2 = the gate itself failed)")
         results.append(ok)
 
-    # 7. unregistered artifact
-    with Saved("resumes/notes.txt"):
-        with open(os.path.join(ROOT, "resumes", "notes.txt"), "w") as f:
+    # 7. unregistered artifact, written INSIDE a job folder. The registry names
+    #    each per job file exactly rather than globbing job-content/*/*.tex, so a
+    #    stray file dropped next to the real artifacts still fails naming itself.
+    with Saved(f"job-content/{JOB}/notes.txt"):
+        with open(os.path.join(ROOT, "job-content", JOB, "notes.txt"), "w") as f:
             f.write("a scratch file no registry entry covers\n")
         proc = subprocess.run([PY, GATE, "--snapshot"], capture_output=True, cwd=ROOT)
-        with open(os.path.join(ROOT, "resumes", "notes.txt"), "a") as f:
+        with open(os.path.join(ROOT, "job-content", JOB, "notes.txt"), "a") as f:
             f.write("written after the snapshot\n")
         proc = subprocess.run(
             [PY, GATE, "--run", "--resume-tex", TEX, "--outreach", OUTREACH],

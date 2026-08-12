@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""
+The per job folder: where its files live, and the record that describes it.
+
+Every artifact for one application sits in job-content/<Company> - <Role>/, and the
+recipient facing filenames are the same for every application. That is deliberate:
+a resume named after the company it is being sent to reads as mass applied, and the
+folder name, which does vary, is never seen by anyone outside.
+
+application.json is the machine readable record. jobs/tracker.csv is a VIEW over
+those files, regenerated rather than edited, so there is one place a fact lives.
+
+    python scripts/application.py --list
+    python scripts/application.py --tracker          # rewrite jobs/tracker.csv
+    python scripts/application.py --due              # follow-ups due today
+    python scripts/application.py --sent "NVIDIA - Software Engineering Intern, Dynamo"
+
+Folder names carry commas, apostrophes, ampersands, and parentheses, because real
+company and role names do. Nothing here builds a shell string out of one; paths are
+passed to subprocess as list arguments and to open() as they are. The one place that
+cannot be trusted is TeX, which mishandles spaces in filenames, so rendering copies
+the source to a safe name inside a scratch directory first. See render_pdf below.
+"""
+import argparse
+import csv
+import datetime
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# Characters a filesystem or a shell would rather not see. Everything else in a
+# company or role name is kept, including the comma and the apostrophe, because
+# stripping them would make the folder stop matching the posting.
+UNSAFE = re.compile(r'[/\\:\x00-\x1f]')
+
+
+def load_config():
+    import tomllib
+    with open(os.path.join(ROOT, "writing-rules.toml"), "rb") as f:
+        return tomllib.load(f)
+
+
+def folder_name(company, role):
+    """`<Company> - <Role>`, with only the characters a path cannot hold removed."""
+    name = f"{company.strip()} - {role.strip()}"
+    name = UNSAFE.sub(" ", name)
+    name = re.sub(r"\s+", " ", name).strip().rstrip(".")
+    if not name:
+        raise SystemExit("a job folder needs a company and a role")
+    return name
+
+
+class Job:
+    """The paths for one application. Every attribute is an absolute path."""
+
+    def __init__(self, name, cfg=None):
+        cfg = cfg or load_config()
+        jf = cfg.get("job_folder", {})
+        self.name = name
+        self.dir = os.path.join(ROOT, jf.get("root", "job-content"), name)
+        self.resume_tex = os.path.join(self.dir, jf["resume_tex"])
+        self.resume_pdf = os.path.join(self.dir, jf["resume_pdf"])
+        self.cover_tex = os.path.join(self.dir, jf["cover_tex"])
+        self.cover_pdf = os.path.join(self.dir, jf["cover_pdf"])
+        self.outreach = os.path.join(self.dir, jf["outreach"])
+        self.jd = os.path.join(self.dir, jf["jd"])
+        self.record = os.path.join(self.dir, jf["record"])
+
+    @classmethod
+    def for_posting(cls, company, role, cfg=None):
+        return cls(folder_name(company, role), cfg)
+
+    def rel(self, path):
+        return os.path.relpath(path, ROOT)
+
+    def ensure(self):
+        os.makedirs(self.dir, exist_ok=True)
+        return self
+
+    def read_record(self):
+        if not os.path.exists(self.record):
+            return {}
+        with open(self.record, encoding="utf-8") as f:
+            return json.load(f)
+
+    def write_record(self, data):
+        self.ensure()
+        with open(self.record, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, sort_keys=False)
+            f.write("\n")
+        return self.record
+
+
+def all_jobs(cfg=None):
+    cfg = cfg or load_config()
+    root = os.path.join(ROOT, cfg.get("job_folder", {}).get("root", "job-content"))
+    if not os.path.isdir(root):
+        return []
+    return [Job(n, cfg) for n in sorted(os.listdir(root))
+            if os.path.isdir(os.path.join(root, n))]
+
+
+def new_record(company, role, req_id=None, source_url=None, today=None):
+    """The shape every application record has. Absent facts are null, never omitted,
+    so a reader can tell "not yet" from "this field was never part of the schema"."""
+    return {
+        "company": company,
+        "role": role,
+        "req_id": req_id,
+        "source_url": source_url,
+        "generated_at": today or datetime.date.today().isoformat(),
+        # Set only when the user confirms sending. followup-window is enforced
+        # against this field, which is the whole reason it exists: the rule was
+        # declared and unenforceable while nothing recorded a send date.
+        "sent_at": None,
+        "resume": {"kept": [], "cut": [], "pages": None, "fill": None},
+        "cover_letter": {"included": None, "reason": None, "words": None},
+        "gate": {"result": None, "at": None},
+        "outreach": {"targets": [], "followup_date": None},
+    }
+
+
+# --------------------------------------------------------------------------
+# rendering
+# --------------------------------------------------------------------------
+
+def render_pdf(tex_path, out_pdf=None):
+    """Compile a .tex whose name contains spaces and an apostrophe. -> (pdf, error).
+
+    TeX mishandles spaces in filenames, and quoting does not fix it because the
+    problem is inside TeX's own file parsing rather than in the shell. So the source
+    is copied to a plain name in a scratch directory, compiled there, and the result
+    copied back out under the name the recipient sees. Nothing is ever interpolated
+    into a shell string.
+    """
+    import tempfile
+    engine = shutil.which("pdflatex")
+    if not engine:
+        return None, "no pdflatex on PATH"
+    src = os.path.abspath(tex_path)
+    out_pdf = out_pdf or os.path.splitext(src)[0] + ".pdf"
+    work = tempfile.mkdtemp(prefix="job-render-")
+    try:
+        safe = os.path.join(work, "document.tex")
+        shutil.copyfile(src, safe)
+        proc = subprocess.run(
+            [engine, "-interaction=nonstopmode", "-halt-on-error",
+             "-output-directory", work, safe],
+            capture_output=True, text=True)
+        built = os.path.join(work, "document.pdf")
+        if proc.returncode != 0 or not os.path.exists(built):
+            return None, "\n".join(proc.stdout.splitlines()[-15:])
+        os.makedirs(os.path.dirname(out_pdf), exist_ok=True)
+        shutil.copyfile(built, out_pdf)
+        return out_pdf, None
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+# --------------------------------------------------------------------------
+# views over the records
+# --------------------------------------------------------------------------
+
+TRACKER_COLUMNS = [
+    "folder", "company", "role", "req_id", "source_url", "generated_at",
+    "sent_at", "pages", "fill", "gate", "cover_letter", "outreach_targets",
+    "followup_date",
+]
+
+
+def tracker_rows(cfg=None):
+    rows = []
+    for job in all_jobs(cfg):
+        r = job.read_record()
+        if not r:
+            continue
+        targets = r.get("outreach", {}).get("targets", [])
+        fill = r.get("resume", {}).get("fill")
+        rows.append({
+            "folder": job.name,
+            "company": r.get("company", ""),
+            "role": r.get("role", ""),
+            "req_id": r.get("req_id") or "",
+            "source_url": r.get("source_url") or "",
+            "generated_at": r.get("generated_at") or "",
+            "sent_at": r.get("sent_at") or "",
+            "pages": r.get("resume", {}).get("pages") or "",
+            "fill": f"{fill * 100:.2f}%" if isinstance(fill, (int, float)) else "",
+            "gate": r.get("gate", {}).get("result") or "",
+            "cover_letter": ("yes" if r.get("cover_letter", {}).get("included")
+                             else (r.get("cover_letter", {}).get("reason") or "")),
+            "outreach_targets": "; ".join(t.get("email", "") for t in targets),
+            "followup_date": r.get("outreach", {}).get("followup_date") or "",
+        })
+    return rows
+
+
+def write_tracker(cfg=None):
+    """jobs/tracker.csv is a VIEW. Regenerated, never hand edited, so a fact lives
+    in exactly one place and the two cannot disagree."""
+    rows = tracker_rows(cfg)
+    path = os.path.join(ROOT, "jobs", "tracker.csv")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=TRACKER_COLUMNS)
+        w.writeheader()
+        for row in rows:
+            w.writerow(row)
+    return path, len(rows)
+
+
+def due_followups(cfg=None, today=None):
+    """Applications sent, not yet followed up, whose follow-up date has arrived."""
+    today = today or datetime.date.today().isoformat()
+    out = []
+    for job in all_jobs(cfg):
+        r = job.read_record()
+        if not r or not r.get("sent_at"):
+            continue
+        due = r.get("outreach", {}).get("followup_date")
+        if due and due <= today:
+            out.append((job, r, due))
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
+    ap.add_argument("--list", action="store_true", help="list job folders")
+    ap.add_argument("--tracker", action="store_true", help="regenerate jobs/tracker.csv")
+    ap.add_argument("--due", action="store_true", help="follow-ups due today")
+    ap.add_argument("--sent", metavar="FOLDER",
+                    help="record that this application was sent today")
+    ap.add_argument("--today", help="override today, for tests")
+    args = ap.parse_args()
+
+    if args.list:
+        for job in all_jobs():
+            r = job.read_record()
+            print(f"  {job.name}")
+            print(f"      generated {r.get('generated_at', '?')}, "
+                  f"sent {r.get('sent_at') or 'not yet'}, "
+                  f"gate {r.get('gate', {}).get('result') or '?'}")
+        return 0
+
+    if args.tracker:
+        path, n = write_tracker()
+        print(f"wrote {os.path.relpath(path, ROOT)} from {n} application record(s)")
+        return 0
+
+    if args.sent:
+        job = Job(args.sent)
+        r = job.read_record()
+        if not r:
+            raise SystemExit(f"no application record in {job.rel(job.dir)}")
+        today = args.today or datetime.date.today().isoformat()
+        r["sent_at"] = today
+        due = (datetime.date.fromisoformat(today) + datetime.timedelta(days=6)).isoformat()
+        r.setdefault("outreach", {})["followup_date"] = due
+        job.write_record(r)
+        write_tracker()
+        print(f"{job.name}: sent_at {today}, follow up on {due}")
+        return 0
+
+    if args.due:
+        rows = due_followups(today=args.today)
+        if not rows:
+            print("no follow-ups due")
+            return 0
+        print(f"{len(rows)} follow-up(s) due:")
+        for job, r, due in rows:
+            targets = ", ".join(t.get("name", t.get("email", "?"))
+                                for t in r.get("outreach", {}).get("targets", []))
+            print(f"  {job.name}")
+            print(f"      sent {r['sent_at']}, due {due}, targets: {targets or 'none'}")
+            print(f"      draft: {job.rel(job.outreach)}")
+        print("\nOne follow-up, then stop. See outreach/playbook.md.")
+        return 0
+
+    ap.error("pass --list, --tracker, --due, or --sent")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -155,7 +155,7 @@ files = ["templates/master-resume.tex"]
 # ---------------------------------------------------------------------------
 [tex_markup]
 files = ["templates/master-resume.tex"]
-globs = ["resumes/*.tex"]
+globs = ["job-content/*/*.tex"]
 shorthands = ["--"]
 
 # ---------------------------------------------------------------------------
@@ -177,7 +177,7 @@ fixture = "tests/characterize_tex.py"
 # The tailored resume. This was resumes/*.yaml while a data file was rendered by
 # Typst. Nothing generates one now, so leaving it there would have left
 # placeholder-marker and not-ready-entry sweeping an empty set and reporting clean.
-resume_data_glob = "resumes/*.tex"
+resume_data_glob = "job-content/*/*.tex"
 portfolio = "content/portfolio.yaml"
 # A pipeline produced PDF is one with a sibling source file of the same stem. That
 # is what makes resumes/Your Full Name's Resume.pdf an input rather than output,
@@ -220,14 +220,84 @@ pinned_sections = ["Experience"]
 target_fill = 0.932
 
 # ---------------------------------------------------------------------------
+# PER JOB OUTPUT FOLDER. Every artifact for one application lives in one folder,
+# job-content/<Company> - <Role>/. The recipient facing filenames are CONSTANT
+# across applications on purpose: a resume carrying the reader's own company name
+# reads as mass applied. The folder name is what varies, and nobody outside sees it.
+#
+# Hyphenated directory name, not "job content", so every path in every script and
+# hook has one less quoting hazard. The filenames below still contain a space and
+# an apostrophe and the folder names contain commas and parentheses, so quoting is
+# not optional anywhere; tests/fixtures/job_paths exercises exactly that.
+# ---------------------------------------------------------------------------
+[job_folder]
+root = "job-content"
+resume_tex = "Your Full Name's Resume.tex"
+resume_pdf = "Your Full Name's Resume.pdf"
+cover_tex = "Your Full Name's Cover Letter.tex"
+cover_pdf = "Your Full Name's Cover Letter.pdf"
+outreach = "outreach.md"
+jd = "job-description.md"
+record = "application.json"
+
+# ---------------------------------------------------------------------------
 # ARTIFACT REGISTRY. /apply must produce nothing that is not listed here. A run
 # that writes an unregistered path fails naming it, so a new artifact type added
 # later cannot be born ungated. Registering a path is a deliberate act that says
 # which lint scope applies to it.
+#
+# The patterns name each file exactly rather than globbing job-content/*/*.tex,
+# which would let any stray .tex dropped in a job folder pass as registered. The
+# gate asserts that every filename in [job_folder] is covered by a pattern here, so
+# the two cannot drift apart without failing.
 # ---------------------------------------------------------------------------
 [[artifacts.registry]]
-pattern = "resumes/*.tex"
+pattern = "job-content/*/Your Full Name's Resume.tex"
 kind = "tailored resume, cut from templates/master-resume.tex"
+scope = "source"
+
+[[artifacts.registry]]
+pattern = "job-content/*/Your Full Name's Resume.pdf"
+kind = "rendered resume"
+scope = "pdf"
+
+[[artifacts.registry]]
+pattern = "job-content/*/Your Full Name's Cover Letter.tex"
+kind = "tailored cover letter, same preamble as the resume"
+scope = "source"
+
+[[artifacts.registry]]
+pattern = "job-content/*/Your Full Name's Cover Letter.pdf"
+kind = "rendered cover letter"
+scope = "pdf"
+
+[[artifacts.registry]]
+pattern = "job-content/*/outreach.md"
+kind = "outreach draft, gitignored and linted anyway"
+scope = "source"
+
+# scope = "input" means registered but NOT linted. Added 2026-08-12. The job
+# description is fetched verbatim from the employer and is evidence of what the
+# posting said; NVIDIA's own text carries curly quotes and zero width spaces, and
+# holding someone else's prose to the user's writing rules would mean either
+# refusing every real posting or rewriting the evidence. Fail-closed is unaffected:
+# the file still has to match a registered pattern or the run fails naming it.
+# The boundary still holds downstream, because the cover letter that draws
+# vocabulary from this file IS linted, so a curly quote copied out of it fails
+# there, which is where it would actually reach a reader.
+[[artifacts.registry]]
+pattern = "job-content/*/job-description.md"
+kind = "fetched job description, verbatim; the cover letter's extra vocabulary source"
+scope = "input"
+
+[[artifacts.registry]]
+pattern = "job-content/*/application.json"
+kind = "machine readable application record; jobs/tracker.csv is a view over these"
+scope = "source"
+
+[[artifacts.registry]]
+pattern = "jobs/tracker.csv"
+kind = "application tracker, generated from the application.json files"
 scope = "source"
 
 # ---------------------------------------------------------------------------
@@ -237,34 +307,20 @@ scope = "source"
 # which is that rule stated literally rather than a heuristic guess at which words
 # name a technology. Kubernetes is the case that motivated it: the Dynamo posting
 # asks for it and the user has never used it.
+#
+# A cover letter gets one more source, the fetched job description sitting in its
+# own folder, because a letter legitimately names the company, the team, and the
+# product, and none of those appear on a resume. Nothing beyond these four.
 # ---------------------------------------------------------------------------
 [reframe]
-tailored_glob = "resumes/*.tex"
+tailored_glob = "job-content/*/Your Full Name's Resume.tex"
+cover_letter_glob = "job-content/*/Your Full Name's Cover Letter.tex"
+cover_letter_extra_source = "job-description.md"
 vocabulary_sources = [
   "templates/master-resume.tex",
   "content/portfolio.yaml",
   "content/rite-internship.yaml",
 ]
-
-[[artifacts.registry]]
-pattern = "resumes/*.tex"
-kind = "tailored resume, cut from templates/master-resume.tex"
-scope = "source"
-
-[[artifacts.registry]]
-pattern = "resumes/*.pdf"
-kind = "rendered resume"
-scope = "pdf"
-
-[[artifacts.registry]]
-pattern = "outreach/*.md"
-kind = "outreach draft, gitignored and linted anyway"
-scope = "source"
-
-[[artifacts.registry]]
-pattern = "jobs/tracker.csv"
-kind = "application tracker row"
-scope = "source"
 
 # ---------------------------------------------------------------------------
 # Extractor cross check. Guards against one extractor silently dropping text.

@@ -97,6 +97,34 @@ def changed_since_snapshot():
 
 # --- checks ---------------------------------------------------------------
 
+def check_registry_covers_job_folder(cfg):
+    """Every filename [job_folder] names must be covered by a registry pattern.
+
+    The registry names each per job file exactly rather than globbing
+    job-content/*/*.tex, so a stray .tex dropped in a job folder still fails closed.
+    The cost of naming them twice is that the two lists can drift, so they are
+    checked against each other instead of trusted."""
+    jf = cfg.get("job_folder", {})
+    if not jf:
+        return []
+    patterns = [e["pattern"] for e in cfg.get("artifacts", {}).get("registry", [])]
+    root = jf.get("root", "job-content")
+    missing = []
+    for key, name in sorted(jf.items()):
+        if key == "root":
+            continue
+        probe = f"{root}/Some Company - Some Role/{name}"
+        if not any(fnmatch.fnmatch(probe, p) for p in patterns):
+            missing.append(f"{key} = {name!r}")
+    if missing:
+        return [
+            "unregistered-artifact  [job_folder] names files the registry does not "
+            "cover:\n      " + "\n      ".join(missing) +
+            "\n      Add an [[artifacts.registry]] entry for each, or stop emitting it."
+        ]
+    return []
+
+
 def check_registry(cfg, produced):
     """Fail closed: anything this run wrote must be a registered artifact."""
     registry = cfg.get("artifacts", {}).get("registry", [])
@@ -170,8 +198,8 @@ def render_tex(tex_path):
     """Compile the tailored .tex and put the PDF beside it. -> (pdf path, error).
 
     Rendered in a scratch directory and copied in, because pdflatex writes .aux and
-    .log next to its output and resumes/ is an artifact directory whose contents the
-    registry check reads.
+    .log next to its output and a job folder's contents are read by the registry
+    check, which fails closed on anything it does not recognise.
 
     A missing engine is a gate failure, not a refusal with a note. This path stopped
     at source for a day under tex-pdf-unchecked, with the four PDF rules printed as
@@ -186,21 +214,37 @@ def render_tex(tex_path):
             "resume-page-fill cannot run against it. Install BasicTeX and re-run."
         )
     assert_renderer_pinned(engine)
-    src = os.path.abspath(tex_path)
-    work = tempfile.mkdtemp(prefix="apply-gate-render-")
-    try:
-        proc = subprocess.run(
-            [engine, "-interaction=nonstopmode", "-halt-on-error",
-             "-output-directory", work, src],
-            capture_output=True, text=True)
-        built = os.path.join(work, os.path.splitext(os.path.basename(src))[0] + ".pdf")
-        if proc.returncode != 0 or not os.path.exists(built):
-            return None, "\n".join(proc.stdout.splitlines()[-15:])
-        out_pdf = os.path.splitext(src)[0] + ".pdf"
-        shutil.copyfile(built, out_pdf)
-        return out_pdf, None
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import application
+    # Rendering goes through application.render_pdf, which copies the source to a
+    # plain name in a scratch directory first. The recipient facing filenames hold a
+    # space and an apostrophe, and TeX mishandles both in its own file parsing,
+    # where shell quoting cannot help.
+    return application.render_pdf(tex_path)
+
+
+def record_result(job, refusals, rendered):
+    """Write the gate verdict and the measured page count and fill into the job's
+    application.json, so the record says what was actually checked rather than what
+    was intended. A refused run is recorded as refused, not left at the last pass."""
+    import datetime
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import pdf_text
+    record = job.read_record()
+    if not record:
+        return
+    record.setdefault("gate", {})
+    record["gate"]["result"] = "refused" if refusals else "passed"
+    record["gate"]["at"] = datetime.datetime.now().replace(microsecond=0).isoformat()
+    for path, _digest in rendered:
+        if os.path.abspath(path) != os.path.abspath(job.resume_pdf):
+            continue
+        try:
+            record.setdefault("resume", {})["pages"] = pdf_text.page_count(path)
+            record["resume"]["fill"] = round(pdf_text.page_fill(path), 4)
+        except pdf_text.PdfTextError:
+            pass                      # the lint above already refused on this file
+    job.write_record(record)
 
 
 def run_linter(paths, label):
@@ -213,10 +257,47 @@ def run_linter(paths, label):
     return [l for l in proc.stdout.splitlines() if l.strip()], proc.returncode
 
 
+def resolve_job(args, cfg):
+    """--job names a folder under job-content/. It expands to every artifact in it,
+    so a run cannot check the resume and quietly skip the cover letter beside it."""
+    if not args.job:
+        return None
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import application
+    job = application.Job(args.job, cfg)
+    if not os.path.isdir(job.dir):
+        raise GateError(f"no such job folder: {job.rel(job.dir)}")
+    return job
+
+
 def gate(args):
     cfg = load_config()
+    job = resolve_job(args, cfg)
     produced = changed_since_snapshot()
     refusals = []
+
+    tex_targets = []
+    source_targets = []
+    if job:
+        for path in (job.resume_tex, job.cover_tex):
+            if os.path.exists(path):
+                tex_targets.append(path)
+        for path in (job.outreach, job.record):
+            if os.path.exists(path):
+                source_targets.append(path)
+        if os.path.exists(job.jd):
+            # Registered with scope "input" and deliberately not linted. Said out
+            # loud every run, because a file the gate skips should never be a file
+            # the gate is silent about.
+            print(f"gate: {job.rel(job.jd)} is scope input, fetched verbatim from "
+                  f"the employer, not linted")
+        if not os.path.exists(job.resume_tex):
+            refusals.append(
+                f"missing-artifact  {job.rel(job.resume_tex)} does not exist.\n"
+                f"      A job folder without a resume is not an application."
+            )
+    if args.resume_tex:
+        tex_targets.append(os.path.abspath(args.resume_tex))
 
     print("gate: files this run produced")
     for rel in produced:
@@ -224,6 +305,7 @@ def gate(args):
     if not produced:
         print("  (none)")
 
+    refusals += check_registry_covers_job_folder(cfg)
     reg_findings, scoped = check_registry(cfg, produced)
     refusals += reg_findings
 
@@ -231,6 +313,9 @@ def gate(args):
     sources = [os.path.join(ROOT, r) for r, s in scoped.items() if s == "source"]
     if args.outreach and os.path.abspath(args.outreach) not in sources:
         sources.append(os.path.abspath(args.outreach))
+    for path in source_targets:
+        if path not in sources:
+            sources.append(path)
     if sources:
         out, code = run_linter(sources, "generated sources")
         if code != 0:
@@ -238,12 +323,12 @@ def gate(args):
         print(f"gate: linted {len(sources)} generated source file(s), "
               f"{'refused' if code else 'clean'}")
 
-    # 1b. the .tex path: lint the source, then render it and lint what it renders
-    if args.resume_tex:
-        out, code = run_linter([os.path.abspath(args.resume_tex)], "the tailored .tex")
+    # 1b. the .tex artifacts: lint the source, then render and lint what it renders
+    for path in tex_targets:
+        out, code = run_linter([path], os.path.basename(path))
         if code != 0:
             refusals += out
-        print(f"gate: linted {os.path.relpath(args.resume_tex, ROOT)}, "
+        print(f"gate: linted {os.path.relpath(path, ROOT)}, "
               f"{'refused' if code else 'clean'}")
 
     # 2. the template must be the committed one before anything is rendered
@@ -251,10 +336,11 @@ def gate(args):
 
     # 3. render, and remember exactly what was produced
     rendered = []
-    if args.resume_tex:
-        out_pdf, err = render_tex(args.resume_tex)
+    for path in tex_targets:
+        out_pdf, err = render_tex(path)
         if err:
-            refusals.append(f"render failed:\n      {err}")
+            refusals.append(f"render failed for {os.path.relpath(path, ROOT)}:"
+                            f"\n      {err}")
         else:
             rendered.append((out_pdf, sha(out_pdf)))
 
@@ -287,6 +373,9 @@ def gate(args):
         print(f"gate: linted {os.path.relpath(path, ROOT)}, "
               f"{'refused' if code else 'clean'}")
 
+    if job:
+        record_result(job, refusals, rendered)
+
     print()
     if refusals:
         print("=" * 72)
@@ -309,6 +398,9 @@ def main():
     ap.add_argument("--resume-tex",
                     help="tailored .tex from scripts/cut_resume.py; linted as source, "
                          "then rendered with pdflatex and linted as a PDF")
+    ap.add_argument("--job",
+                    help="job folder name under job-content/, gates every artifact "
+                         "in it: resume, cover letter, outreach, JD, and record")
     ap.add_argument("--outreach", help="outreach draft to lint, gitignored or not")
     ap.add_argument("--test-swap-with", help=argparse.SUPPRESS)  # control only
     args = ap.parse_args()

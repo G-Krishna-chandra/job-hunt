@@ -8,6 +8,7 @@ file inherited the violation and nothing ever looked. This script is the looking
 
     python scripts/lint_writing.py                    # sweep the repo
     python scripts/lint_writing.py --paths a.md b.pdf # lint given paths, ignored ones included
+    git diff --cached -z --name-only | python scripts/lint_writing.py --paths0
     python scripts/lint_writing.py --manifest         # regenerate WRITING-RULES.md
 
 Two modes matter. A sweep honours the exclusions in the config and, for the
@@ -115,6 +116,19 @@ def _excluded(rel, cfg):
     return False
 
 
+def _input_scoped(rel, cfg):
+    """Registry entries with scope "input" are fetched verbatim from someone else.
+    They are registered, so the gate still fails closed on an unexpected file, and
+    they are not linted, because the user's writing rules do not govern an employer's
+    posting. The sweep has to know that too, or the rules apply in one entry point
+    and not the other, which is the drift this config exists to remove."""
+    rel = rel.replace(os.sep, "/")
+    for entry in cfg.get("artifacts", {}).get("registry", []):
+        if entry.get("scope") == "input" and fnmatch.fnmatch(rel, entry["pattern"]):
+            return True
+    return False
+
+
 def collect_files(root, cfg):
     scan = cfg.get("scan", {})
     exts = set(scan.get("extensions", []))
@@ -126,7 +140,7 @@ def collect_files(root, cfg):
         for fn in filenames:
             path = os.path.join(dirpath, fn)
             rel = os.path.relpath(path, root)
-            if _excluded(rel, cfg):
+            if _excluded(rel, cfg) or _input_scoped(rel, cfg):
                 continue
             if os.path.splitext(fn)[1].lower() in exts or fn in extra:
                 out.append(path)
@@ -843,6 +857,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
     ap.add_argument("--root", default=ROOT, help="repo root to sweep")
     ap.add_argument("--paths", nargs="+", help="lint these paths only, exclusions ignored")
+    ap.add_argument("--paths0", action="store_true",
+                    help="read NUL separated paths from stdin instead. The artifact "
+                         "filenames hold a space and an apostrophe and the job "
+                         "folders hold commas and parentheses, so the pre-commit "
+                         "hook pipes `git diff -z` straight in rather than letting a "
+                         "shell word split them")
     ap.add_argument("--manifest", action="store_true", help="regenerate the manifest")
     ap.add_argument("--quiet", action="store_true", help="findings only, no summary")
     ap.add_argument("--respect-exclusions", action="store_true",
@@ -851,6 +871,13 @@ def main():
     args = ap.parse_args()
 
     root = os.path.abspath(args.root)
+    if args.paths0:
+        raw = sys.stdin.buffer.read().decode("utf-8")
+        args.paths = [p for p in raw.split("\0") if p]
+        if not args.paths:
+            if not args.quiet:
+                print("clean: nothing on stdin", file=sys.stderr)
+            return 0
     try:
         cfg = load_config(root)
         verify_register(cfg)
@@ -861,6 +888,24 @@ def main():
             print(f"wrote {os.path.relpath(out, ROOT)}")
             return 0
         paths = args.paths
+        if paths:
+            # Registry scope "input" applies however the file is reached, not only
+            # in a sweep. A fetched job posting is not the user's prose, and a rule
+            # that holds in one entry point and not another is the drift this
+            # config exists to remove. Skipped out loud, never in silence.
+            kept, skipped = [], []
+            for path in paths:
+                rel = os.path.relpath(os.path.abspath(path), root)
+                (skipped if _input_scoped(rel, cfg) else kept).append(path)
+            if skipped and not args.quiet:
+                for path in skipped:
+                    print(f"skipped {path}: registered scope input, fetched verbatim "
+                          f"and not governed by these rules", file=sys.stderr)
+            paths = kept
+            if not paths:
+                if not args.quiet:
+                    print("clean: every given path is scope input", file=sys.stderr)
+                return 0
         if paths and args.respect_exclusions:
             kept = []
             for p in paths:

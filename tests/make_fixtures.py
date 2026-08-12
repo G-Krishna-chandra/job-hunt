@@ -175,6 +175,14 @@ def main():
         "%% END ENTRY: rite\n"
     ))
 
+    # --- path safety: a job name carrying every character that breaks a shell --
+    # Not a mini repo for the linter. tests/path_control.py drives the real cutter,
+    # the real renderer, and the real gate against this name. A comma, an
+    # apostrophe, parentheses, and an ampersand all appear in real company and role
+    # names, and naive interpolation breaks on each of them silently.
+    write("job_paths/name.txt",
+          "Acme Robotics & Co. - Software Engineer, Systems (Fall 2026), the user's Team\n")
+
     # --- font-floor: mini repo with its own config naming two sites --------
     write("font_floor/writing-rules.toml", (
         "[meta]\n"

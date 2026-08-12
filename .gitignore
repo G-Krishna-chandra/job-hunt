@@ -1,7 +1,10 @@
-# generated resumes contain tailored personal content
+# Generated application material contains tailored personal content and real
+# contact addresses. The record and the fetched posting are tracked, because they
+# are the history of what was applied to; the rendered PDFs are build products.
+job-content/*/*.pdf
+job-content/*/outreach.md
 resumes/*.pdf
 resumes/*.png
-# outreach drafts may contain contacts
 outreach/*.md
 !outreach/playbook.md
 # secrets
