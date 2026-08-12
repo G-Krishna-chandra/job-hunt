@@ -88,6 +88,18 @@ def read_existing(path):
     return apps, cons
 
 
+def cohort_of(rec):
+    """The age in days of the batch row this application came from, or None."""
+    return (rec.get("listing") or {}).get("age_days_at_fetch")
+
+
+def sort_cohort(value):
+    """Blanks sort LAST. Three applications carried no cohort and floated to the top
+    of the queue ahead of the freshest postings, which is the opposite of the order
+    the sheet exists to impose."""
+    return (1, 0) if value is None else (0, value)
+
+
 def collect(cfg):
     """Generated rows from the application records. -> (app_rows, contact_rows)"""
     import application
@@ -97,13 +109,19 @@ def collect(cfg):
         rec = job.read_record()
         if not rec:
             continue
+        # A closed record is history, not work. RESPEC sat in the queue at fit 0 with
+        # no apply URL: its resume was deleted with the Typst path and its record was
+        # kept deliberately so the tracker did not lose the row. Both are right; what
+        # was wrong is that a work queue showed it.
+        if rec.get("status") == "closed":
+            continue
         fit, _why = send_queue.fit_score(rec)
         cl = rec.get("cover_letter", {})
         accepted = cl.get("accepted_by_form")
         app_rows.append({
             "Company": rec.get("company", ""),
             "Role": rec.get("role", ""),
-            "Cohort": (rec.get("listing") or {}).get("age_days_at_fetch"),
+            "Cohort": cohort_of(rec),
             "Fit": fit,
             "Apply URL": rec.get("source_url") or "",
             "Letter accepted by form": {True: "yes", False: "no, skipped",
@@ -133,15 +151,22 @@ def collect(cfg):
                 "Email draft": job.outreach,
                 "Note 1 (person specific)": out.get("note_person_specific", ""),
                 "Note 2 (company level)": out.get("note_company_level", ""),
-                "_fit": fit, "_covers": [rec.get("role", "")],
+                "_fit": fit, "_cohort": cohort_of(rec),
+                "_covers": [rec.get("role", "")],
             }
             seen_contacts[key] = row
             con_rows.append(row)
-    app_rows.sort(key=lambda r: (-r["Fit"], r["Company"], r["Role"]))
-    # Confirmed contacts above guesses, then by the fit of the role they serve.
+    # Cohort first, freshest on top, then fit within it. A posting closes on its own
+    # clock rather than on how well it fits, so a 5d row at fit 7 is still more urgent
+    # than a 0d row at fit 3. A blank cohort sorts LAST, never to the top.
+    app_rows.sort(key=lambda r: (sort_cohort(r["Cohort"]), -r["Fit"],
+                                 r["Company"], r["Role"]))
+    # Contacts follow the same clock, by the cohort of the role they lead, then
+    # confirmed above guesses, then fit.
     rank = {"confirmed": 0, "hunter verified": 0, "unverified guess": 1,
             "hunter rejected": 2}
-    con_rows.sort(key=lambda r: (rank.get(r["Verification"], 1), -r["_fit"],
+    con_rows.sort(key=lambda r: (sort_cohort(r["_cohort"]),
+                                 rank.get(r["Verification"], 1), -r["_fit"],
                                  r["Company"]))
     return app_rows, con_rows
 

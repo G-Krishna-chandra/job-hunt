@@ -44,6 +44,10 @@ def main():
     ap.add_argument("--company")
     ap.add_argument("--role")
     ap.add_argument("--url", default="")
+    ap.add_argument("--cohort", type=int,
+                    help="age in days of the batch row this posting came from. "
+                         "Without it the application sorts blank in the work queue, "
+                         "which is how three rows ended up ahead of the 0d cohort.")
     args = ap.parse_args()
 
     import application
@@ -62,7 +66,8 @@ def main():
             print(f"      {row['url']}")
             print(f"      pbpaste | .venv/bin/python scripts/paste_jd.py --job "
                   f"\"{job.name}\" --company \"{row['company']}\" "
-                  f"--role \"{row['title']}\" --url \"{row['url']}\"")
+                  f"--role \"{row['title']}\" --url \"{row['url']}\" "
+                  f"--cohort {cohort.rstrip('d')}")
             print()
         return 0
 
@@ -89,6 +94,9 @@ def main():
         role=args.role or args.job.split(" - ", 1)[-1],
         source_url=args.url or None)
     record["jd_source"] = "pasted by hand; the fetcher could not reach this board"
+    if args.cohort is not None:
+        record.setdefault("listing", {})["age_days_at_fetch"] = args.cohort
+        record["listing"]["age_source"] = "given on the paste command line"
     job.write_record(record)
     print(f"wrote {job.rel(job.jd)} ({words} words). Generate with:")
     print(f"  .venv/bin/python scripts/generate.py --job \"{job.name}\" --rank ... "
