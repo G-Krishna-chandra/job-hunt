@@ -119,6 +119,11 @@ def main():
         # A later cohort can carry the same company and title as an earlier one:
         # boards repost. Same folder means same application, so the second sighting
         # is recorded on the existing record rather than overwriting it.
+        #
+        # "Same folder" is decided by the FILESYSTEM, not by the string. APFS is case
+        # insensitive, so ByteDance's "- AML-ARK" and "- Aml-Ark" are one directory,
+        # and treating them as two let the later cohort overwrite the earlier one's
+        # record while looking like a new application.
         if os.path.exists(job.record):
             existing = job.read_record()
             if existing.get("source_url") and existing["source_url"] != row["url"]:
