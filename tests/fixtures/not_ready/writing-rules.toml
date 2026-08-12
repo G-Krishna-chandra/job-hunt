@@ -1,0 +1,7 @@
+[meta]
+updated = "2026-08-12"
+
+[artifacts]
+resume_data_glob = "resumes/*.tex"
+portfolio = "content/portfolio.yaml"
+not_ready_marker = "AWAITING WRITE-UP"

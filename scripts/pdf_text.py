@@ -38,8 +38,34 @@ def _objects(data: bytes) -> dict:
     for m in re.finditer(rb"(\d+)\s+0\s+obj\b(.*?)\bendobj", data, re.S):
         num, body = int(m.group(1)), m.group(2)
         stream = None
+        # Prefer the declared /Length over the endstream terminator. The terminator
+        # is ambiguous: compressed bytes may end in 0x0D, and `\r?\n` before
+        # endstream then eats one byte of real data. That cost exactly one byte on
+        # a fixture and looked like a corrupt file.
+        om = re.search(rb"(?<![A-Za-z])stream\r?\n", body)
+        lm = re.search(rb"/Length\s+(\d+)(?!\s*\d+\s+R)", body[: om.start()] if om else b"")
+        if om and lm:
+            start = om.end()
+            declared = int(lm.group(1))
+            raw = body[start:start + declared]
+            tail = body[start + declared:start + declared + 20]
+            if len(raw) != declared or not re.match(rb"\s*endstream", tail):
+                raise PdfTextError(
+                    f"object {num}: /Length {declared} does not reach an endstream, "
+                    f"so this object is truncated or misdeclared"
+                )
+            head = body[: om.start()]
+            if b"/FlateDecode" in head:
+                try:
+                    stream = zlib.decompress(raw)
+                except zlib.error as e:
+                    raise PdfTextError(f"object {num}: stream would not decompress: {e}")
+            else:
+                stream = raw
+            out[num] = (head, stream)
+            continue
         sm = re.search(rb"stream\r?\n(.*?)\r?\nendstream", body, re.S)
-        if sm is None and re.search(rb"(?<![A-Za-z])stream\r?\n", body):
+        if sm is None and om:
             # The body ran past a stream that never closes, which means the scan
             # stopped at an `endobj` sitting inside compressed bytes. Refusing beats
             # treating a truncated object as one that simply carries no stream.
@@ -48,17 +74,11 @@ def _objects(data: bytes) -> dict:
                 f"object is truncated"
             )
         if sm:
+            # Reached only when /Length is an indirect reference, which cannot be
+            # resolved before the scan finishes. The terminator is the only guide
+            # left, so the read is the ambiguous one described above.
             raw = sm.group(1)
             head = body[: sm.start()]
-            # /Length is the object's own claim about its stream. Checking it turns a
-            # truncated read into a refusal instead of a short decode. Skipped when it
-            # is an indirect reference, which cannot be resolved before the scan ends.
-            declared = re.search(rb"/Length\s+(\d+)(?!\s*\d+\s+R)", head)
-            if declared and int(declared.group(1)) != len(raw):
-                raise PdfTextError(
-                    f"object {num}: stream declares /Length {int(declared.group(1))} "
-                    f"and {len(raw)} bytes were read"
-                )
             if b"/FlateDecode" in head:
                 try:
                     stream = zlib.decompress(raw)

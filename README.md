@@ -26,9 +26,10 @@ The strongest use is proactive: build one project for each recurring gap on your
 time, ahead of need, so on-demand builds stay rare.
 
 ## One-time setup
-1. Install Typst (for rendering resumes):
-       pip install typst          # simplest
-       # or: brew install typst / cargo install typst-cli
+1. Install a TeX engine (for rendering resumes):
+       brew install --cask basictex     # then: sudo tlmgr install lastpage
+   pdflatex is pinned in writing-rules.toml, because the character transforms it
+   applies were measured against one version and are only true of that version.
 2. Fill in content/portfolio.yaml. It's pre-populated with your real projects, but
    every line marked CONFIRM needs a real value (contact info, exact titles/dates,
    GPA if >=3.6, real CS coursework, and trimming skills to what's actually true).
@@ -40,13 +41,12 @@ time, ahead of need, so on-demand builds stay rare.
 ## Layout
     CLAUDE.md                 operating rules + the per-job loop + autonomy boundary
     content/portfolio.yaml    master content library (superset, tagged by category)
-    templates/resume.typ      ATS-friendly one-page Typst template
+    templates/master-resume.tex  every entry at final wording, two pages by design
     scripts/fetch_jd.py       posting URL -> plain-text JD (via each board's JSON API)
-    scripts/build_resume.py   tailored YAML -> PDF
+    scripts/cut_resume.py     master -> tailored one-page .tex, by deleting entries
     scripts/find_emails.py    GitHub commit-email finder + pattern/verify
     outreach/playbook.md      who to contact, what to send, message templates
     jobs/tracker.csv          application + outreach tracker
-    resumes/EXAMPLE.yaml      the tailored-data schema, for reference
     .claude/commands/apply.md the /apply slash command
     .claude/commands/build-project.md  the /build-project slash command
 

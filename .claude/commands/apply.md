@@ -26,8 +26,9 @@ Then execute all six steps from CLAUDE.md and report back concisely:
    the signal rubric, and present the top idea with a one-paragraph design. Wait for
    my go before writing code (unless I've set auto-build), then build it in a new
    standalone repo, graduate it into content/portfolio.yaml, and re-select.
-4. Write resumes/<Company>_<Role>.yaml and run scripts/build_resume.py to produce
-   the PDF. Confirm it's one page.
+4. Cut resumes/<Company>_<Role>.tex from templates/master-resume.tex with
+   scripts/cut_resume.py, using --fit and a --rank ordering drawn from the JD. The
+   gate renders it and checks the page count and the fill, so do not eyeball either.
 5. Draft outreach: name 2-3 targets, find emails via scripts/find_emails.py, and
    write outreach/<Company>.md with an artifact-led email + a short LinkedIn note.
 6. Append the row to jobs/tracker.csv with a follow-up date 5-7 days out.

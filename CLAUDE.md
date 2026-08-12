@@ -153,8 +153,8 @@ materials that represent him. Deliverable per job = resume PDF + filled draft an
 ## Quick reference
 - Read a JD: scripts/fetch_jd.py <url>     (Greenhouse/Lever/Ashby/Workday + fallbacks)
 - Master content: content/portfolio.yaml   (keep it current as projects evolve)
-- Template: templates/resume.typ           (Typst; install via `pip install typst` or `brew install typst`)
-- Build: scripts/build_resume.py
+- Resume source: templates/master-resume.tex   (cut with scripts/cut_resume.py)
+- Render: pdflatex, pinned in writing-rules.toml and asserted by the gate
 - Emails: scripts/find_emails.py            (set GITHUB_TOKEN to raise rate limits; HUNTER_API_KEY to verify)
 - Tracker: jobs/tracker.csv
 - Outreach patterns: outreach/playbook.md

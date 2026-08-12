@@ -1,8 +1,6 @@
 # generated resumes contain tailored personal content
 resumes/*.pdf
 resumes/*.png
-# keep the schema reference and any per-company data you want versioned
-!resumes/EXAMPLE.yaml
 # outreach drafts may contain contacts
 outreach/*.md
 !outreach/playbook.md
@@ -13,20 +11,20 @@ __pycache__/
 # internal_only sidecars: never tracked, never in an artifact
 content/internal/
 
-# fixture PDFs are build artifacts, rebuilt by tests/negative_control.py
-tests/fixtures/pdf/*.pdf
 
 # macOS noise
 .DS_Store
 
-# characterization artifacts, rebuilt by tests/characterize_typst.py
-tests/fixtures/typst/*.pdf
 
 # gate bookkeeping
 .apply-snapshot.json
 
-# pdflatex build artifacts, rebuilt by tests/negative_control.py
+# pdflatex build artifacts, rebuilt by tests/negative_control.py and
+# tests/characterize_tex.py
 tests/fixtures/tex/
+tests/fixtures/pdf/*.pdf
+tests/fixtures/pdf/*.aux
+tests/fixtures/pdf/*.log
 
 # --fit scratch renders
 .fit-work/

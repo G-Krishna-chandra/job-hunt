@@ -1,6 +1,0 @@
-[meta]
-updated = "2026-08-10"
-
-[markup]
-files = ["templates/resume.typ"]
-shorthands = ["--", "...", "~"]

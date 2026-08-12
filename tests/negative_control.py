@@ -35,8 +35,10 @@ CONTROLS = {
                              (["--paths", f"{FIX}/pragma_narrow.md"], 4)],
     "pragma-missing-reason": [(["--paths", f"{FIX}/pragma_missing_reason.md"], 3)],
     "char-cap":             [(["--paths", f"{FIX}/cap_over.md"], 3)],
-    "placeholder-marker":   [(["--root", f"{FIX}/placeholder"], 4)],
-    "not-ready-entry":      [(["--root", f"{FIX}/not_ready"], 3)],
+    "placeholder-marker":   [(["--root", f"{FIX}/placeholder"], 3)],
+    # line 4 is the ENTRY marker for the flagged id; the mlcompiler entry above
+    # it is written up and must not fire
+    "not-ready-entry":      [(["--root", f"{FIX}/not_ready"], 4)],
     "font-floor":           [(["--root", f"{FIX}/font_floor"], 6)],
     "internal-only-tracked": [(["--paths", f"{FIX}/internal_only/content/entry.yaml"], 4)],
     "orphan-rule-file":     [(["--root", f"{FIX}/orphan"], 2)],
@@ -44,9 +46,6 @@ CONTROLS = {
     "pdf-unknown-non-ascii": [(["--paths", f"{FIX}/pdf/unknown.pdf"], None)],
     "resume-one-page":      [(["--paths", f"{FIX}/pdf/twopage.pdf"], 1)],
     "resume-page-fill":     [(["--paths", f"{FIX}/pdf/underfill.pdf"], 1)],
-    # line 3 is markup and fires; line 1 holds ---- and --root inside a comment
-    # and must not, which is what makes the comment stripping load bearing
-    "typst-markup-shorthand": [(["--root", f"{FIX}/markup_shorthand"], 3)],
     # line 3 is body text and fires; line 1 holds ---- and --root inside a TeX
     # comment and line 2 holds a double hyphen inside an href URL, and neither must
     # fire, which is what makes the comment and URL stripping load bearing
@@ -82,17 +81,20 @@ def run_linter(argv):
 
 
 def build_pdf_fixtures():
-    """Render the PDF fixtures through the real pipeline, not a separate path."""
-    builder = os.path.join(ROOT, "scripts", "build_resume.py")
+    """Render the PDF fixtures through the real engine, not a separate path."""
+    import shutil
+    if not shutil.which("pdflatex"):
+        raise RuntimeError("pdflatex is not installed, so no PDF fixture can be built")
+    out_dir = os.path.join(FIX, "pdf")
     for name in PDF_FIXTURES:
-        data = os.path.join(FIX, "pdf", f"{name}.yaml")
-        out = os.path.join(FIX, "pdf", f"{name}.pdf")
+        src = os.path.join(out_dir, f"{name}.tex")
         proc = subprocess.run(
-            [PY, builder, "--data", data, "--out", out],
+            ["pdflatex", "-interaction=nonstopmode", "-halt-on-error",
+             "-output-directory", out_dir, src],
             capture_output=True, text=True,
         )
-        if proc.returncode != 0:
-            raise RuntimeError(f"could not build {name}.pdf: {proc.stderr.strip()}")
+        if proc.returncode != 0 or not os.path.exists(os.path.join(out_dir, f"{name}.pdf")):
+            raise RuntimeError(f"could not build {name}.pdf:\n{proc.stdout[-1200:]}")
 
 
 def check_no_ligatures():
@@ -100,9 +102,9 @@ def check_no_ligatures():
     workflow extract as plain ASCII. Nothing enforces that; a font change could
     introduce U+FB01. This makes that surface as a named failure, not a mystery."""
     import pdf_text
-    pdf = os.path.join(FIX, "typst", "characterize_content.pdf")
+    pdf = os.path.join(FIX, "tex", "characterize.pdf")
     if not os.path.exists(pdf):
-        return "SKIP (run tests/characterize_typst.py first)"
+        return "SKIP (run tests/characterize_tex.py first)"
     text = pdf_text.extract_text(pdf)
     ligs = sorted({f"U+{ord(c):04X}" for c in text if 0xFB00 <= ord(c) <= 0xFB06})
     if ligs:
@@ -156,9 +158,9 @@ def check_negative_results():
     font change would turn a useful negative result into a silent new character.
     """
     import pdf_text
-    pdf = os.path.join(FIX, "typst", "characterize_markup.pdf")
+    pdf = os.path.join(FIX, "tex", "characterize.pdf")
     if not os.path.exists(pdf):
-        return "SKIP (run tests/characterize_typst.py first)"
+        return "SKIP (run tests/characterize_tex.py first)"
     text = pdf_text.extract_text(pdf)
     watched = {0x2192: "RIGHTWARDS ARROW", 0x2190: "LEFTWARDS ARROW",
                0x2260: "NOT EQUAL TO", 0x00D7: "MULTIPLICATION SIGN",
@@ -169,10 +171,10 @@ def check_negative_results():
                     if ord(c) in watched})
     if found:
         return f"FAIL ({', '.join(found)} now emitted; that needs a ruling)"
-    for probe in ("->", "!=", "1st"):
+    for probe in ("->", "<-", "!=", "1st"):
         if probe not in text:
             return f"FAIL ({probe!r} no longer survives as ASCII)"
-    return "PASS (-> and != stay ASCII, 1st stays 1st, no arrows or multiplication sign)"
+    return "PASS (-> <- and != stay ASCII, 1st stays 1st, no arrows or multiplication sign)"
 
 
 def render_master_pdf():
@@ -241,9 +243,9 @@ def check_extractor_refusals(master_pdf):
         ("page tree disagrees with the scan", "page_count",
          lambda d: _repack_object_stream(d, b"/Pages 21 0 R", b"/Pages 91 0 R"),
          "cannot be trusted"),
-        ("stream shorter than its /Length", "extract_text",
-         lambda d: d.replace(b"/Length 3007", b"/Length 3008", 1),
-         "bytes were read"),
+        ("stream overruns its /Length", "extract_text",
+         lambda d: d.replace(b"/Length 3007", b"/Length 9007", 1),
+         "does not reach an endstream"),
         ("stream never closes", "extract_text",
          lambda d: d.replace(b"endstream", b"endstreaX", 1),
          "truncated"),
@@ -263,7 +265,7 @@ def check_extractor_refusals(master_pdf):
             continue
         try:
             got = getattr(pdf_text, fname)(path)
-            lines.append(f"      FAIL {label:<34} {fname} returned {got!r} instead of refusing")
+            lines.append(f"      FAIL {label:<34} {fname} returned {str(got)[:60]!r}... instead of refusing")
             failed += 1
         except pdf_text.PdfTextError as e:
             if want in str(e):
@@ -340,8 +342,7 @@ def check_extractor_against_poppler(cfg, master_pdf=None):
         return "SKIP (pdftotext not installed)"
     import pdf_text
     pdfs = [os.path.join(FIX, "pdf", f"{n}.pdf") for n in PDF_FIXTURES]
-    pdfs += [os.path.join(FIX, "typst", f"characterize_{n}.pdf")
-             for n in ("markup", "content")]
+    pdfs += [os.path.join(FIX, "tex", "characterize.pdf")]
     # The RESPEC render used to sit here as the one real resume in the corpus. It
     # was deleted with the Typst path that produced it; the pdfTeX render below is
     # the real resume now.
@@ -378,6 +379,10 @@ def main():
         enforced = lint_writing.enforced_rule_ids(cfg)
         build_pdf_fixtures()
         master_pdf = render_master_pdf()
+        # The transform characterization doubles as the ligature and negative result
+        # fixture, so it is rebuilt here rather than left to a separate manual run.
+        subprocess.run([PY, os.path.join(HERE, "characterize_tex.py")],
+                       capture_output=True, text=True)
     except Exception as e:                                  # noqa: BLE001
         print(f"negative control could not start: {e}", file=sys.stderr)
         return 2

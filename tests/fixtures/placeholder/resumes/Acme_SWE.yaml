@@ -1,6 +1,0 @@
-name: Test Candidate
-experience:
-  - org: Acme
-    role: CONFIRM exact title
-    bullets:
-      - Built a thing that worked.

@@ -37,7 +37,12 @@ CONFIG_NAME = "writing-rules.toml"
 
 PRAGMA_RE = re.compile(r"writing-lint:\s*allow=([A-Za-z0-9_-]+)(.*)$")
 REASON_RE = re.compile(r'reason\s*=\s*"([^"]+)"')
-SIZE_RE = re.compile(r"size:\s*(\d+(?:\.\d+)?)pt")
+# \fontsize{10 pt}{12 pt} and \documentclass[10pt, letterpaper]. The Typst form
+# `size: 10pt` went with the Typst template; this reads the two places a .tex states
+# a size numerically. Named macros such as \small carry no number and are not read
+# here, which is a limit of this check and is written down in the rule's note.
+SIZE_RE = re.compile(r"\\fontsize\{\s*(\d+(?:\.\d+)?)\s*pt\s*\}"
+                     r"|\\documentclass\[[^\]]*?(\d+(?:\.\d+)?)pt")
 
 
 class LinterError(Exception):
@@ -247,7 +252,10 @@ def _load_yaml(path):
 
 
 def _resume_data_files(root, cfg):
-    pattern = cfg.get("artifacts", {}).get("resume_data_glob", "resumes/*.yaml")
+    """Tailored resumes. The glob moved from resumes/*.yaml to resumes/*.tex when
+    the Typst data path was retired; leaving it on .yaml would have left these
+    checks running over nothing while still reporting clean."""
+    pattern = cfg.get("artifacts", {}).get("resume_data_glob", "resumes/*.tex")
     return sorted(glob.glob(os.path.join(root, pattern)))
 
 
@@ -259,63 +267,64 @@ def check_placeholders(root, cfg):
         allowed, _ = parse_pragmas(lines, path)
         found = []
         for i, line in enumerate(lines, 1):
+            # A TeX comment is not typeset, and the entry markers a cut is made
+            # from are comments, so only what renders is read.
+            code = re.sub(r"(?<!\\)%.*$", "", line) if path.endswith(".tex") else line
             for marker in markers:
-                col = line.find(marker)
+                col = code.find(marker)
                 if col >= 0:
                     found.append(Finding(
                         "placeholder-marker", path, i, col + 1,
                         f'unresolved marker "{marker}" would render into the artifact',
                     ))
-            for m in re.finditer(r"[A-Za-z0-9)\]]\?(?=[,\]\s]|$)", line):
-                if _in_skills_block(lines, i):
-                    found.append(Finding(
-                        "placeholder-marker", path, i, m.start() + 2,
-                        "skills entry still carries an unconfirmed marker",
-                    ))
+            # The trailing question mark form. This was scoped to the skills block of
+            # a resume YAML, which the .tex path does not have; it now reads every
+            # line that renders. Resume copy asks no questions, so the wider scope
+            # costs nothing, and a genuine one takes a pragma.
+            for m in re.finditer(r"[A-Za-z0-9)\]]\?(?=[,\]\s]|$)", code):
+                found.append(Finding(
+                    "placeholder-marker", path, i, m.start() + 2,
+                    "an unconfirmed marker is still attached to this entry",
+                ))
         findings += suppress(found, allowed)
     return findings
 
 
-def _in_skills_block(lines, lineno):
-    for prev in range(lineno - 1, 0, -1):
-        line = lines[prev - 1]
-        if not line.strip():
-            continue
-        if re.match(r"^\S", line):
-            return line.strip().lower().startswith("skills")
-    return False
+ENTRY_MARKER_RE = re.compile(r"^%%\s*ENTRY:\s*(\S+)\s*$")
 
 
 def check_not_ready(root, cfg):
+    """An entry the portfolio flags not ready must not survive into a tailored cut.
+
+    Matched on the entry id in both files rather than on an org or project name.
+    The old shape compared the org string in a generated data file against the org
+    string in the portfolio, which the .tex path has nothing to offer: a cut carries
+    `%% ENTRY: <id>` markers, and the portfolio keys its entries by the same ids.
+    Matching ids is both simpler and stricter than matching prose.
+    """
     art = cfg.get("artifacts", {})
     marker = art.get("not_ready_marker")
     portfolio = os.path.join(root, art.get("portfolio", "content/portfolio.yaml"))
     if not marker or not os.path.exists(portfolio):
         return []
     data = _load_yaml(portfolio)
-    flagged = set()
-    for key, field in (("experience", "org"), ("projects", "name")):
+    flagged = {}
+    for key in ("experience", "projects"):
         for entry in data.get(key, []) or []:
-            bullets = entry.get("bullets", {})
-            blob = str(bullets)
-            if marker in blob and entry.get(field):
-                flagged.add(entry[field])
+            if marker in str(entry.get("bullets", {})) and entry.get("id"):
+                flagged[entry["id"]] = entry.get("org") or entry.get("name") or entry["id"]
     if not flagged:
         return []
 
     findings = []
     for path in _resume_data_files(root, cfg):
-        lines = read_lines(path)
-        data = _load_yaml(path)
-        names = [e.get("org") for e in data.get("experience", []) or []]
-        names += [p.get("name") for p in data.get("projects", []) or []]
-        for name in names:
-            if name in flagged:
-                lineno = next((i for i, l in enumerate(lines, 1) if name in l), 1)
+        for i, line in enumerate(read_lines(path), 1):
+            m = ENTRY_MARKER_RE.match(line)
+            if m and m.group(1) in flagged:
                 findings.append(Finding(
-                    "not-ready-entry", path, lineno, 1,
-                    f'"{name}" is flagged not ready in the portfolio '
-                    f"({marker}) and must not render onto a resume",
+                    "not-ready-entry", path, i, 1,
+                    f'"{flagged[m.group(1)]}" is flagged not ready in the portfolio '
+                    f"({marker}) and must not be sent on a resume",
                 ))
     return findings
 
@@ -333,7 +342,7 @@ def check_font_floor(root, cfg):
             continue
         for i, line in enumerate(read_lines(path), 1):
             for m in SIZE_RE.finditer(line):
-                size = float(m.group(1))
+                size = float(m.group(1) or m.group(2))
                 if size >= floor:
                     continue
                 want = named.get((rel, i))
@@ -385,42 +394,6 @@ def _tracked_text_files(root, cfg):
             if os.path.exists(path):
                 out.append(path)
     return out
-
-
-def check_markup_shorthands(root, cfg):
-    """Typst converts --, ..., and ~ when they are typed as markup in a .typ file.
-    Measured, see tests/characterize_typst.py. Text arriving as a YAML value is not
-    parsed as markup and is not transformed, so this is scoped to .typ files only.
-    Comments are stripped first, because every double hyphen in the template today
-    sits inside one, and a repo wide ban would flag correct command examples."""
-    markup = cfg.get("markup", {})
-    shorthands = markup.get("shorthands", [])
-    if not shorthands:
-        return []
-    findings = []
-    for rel in markup.get("files", []):
-        path = os.path.join(root, rel)
-        if not os.path.exists(path):
-            continue
-        text = "\n".join(read_lines(path))
-        text = re.sub(r"/\*.*?\*/", lambda m: re.sub(r"[^\n]", " ", m.group(0)),
-                      text, flags=re.S)
-        lines = text.split("\n")
-        allowed, _ = parse_pragmas(lines, path)
-        found = []
-        for i, line in enumerate(lines, 1):
-            code = re.sub(r"//.*$", "", line)
-            for seq in shorthands:
-                start = 0
-                while (col := code.find(seq, start)) >= 0:
-                    found.append(Finding(
-                        "typst-markup-shorthand", path, i, col + 1,
-                        f'"{seq}" in .typ markup renders as a different character; '
-                        f"see tests/characterize_typst.py",
-                    ))
-                    start = col + len(seq)
-        findings += suppress(found, allowed)
-    return findings
 
 
 def check_tex_markup_shorthands(root, cfg):
@@ -607,7 +580,10 @@ def _pipeline_pdfs(root, cfg):
     .yaml one: the resume source moved to .tex, and reading only .yaml would have
     left every rendered resume unswept while looking like it covered them."""
     art = cfg.get("artifacts", {})
-    pattern = art.get("resume_data_glob", "resumes/*.yaml").replace(".yaml", ".pdf")
+    # Derived by swapping the extension, not by substituting ".yaml", which left the
+    # glob pointing at .tex sources the moment the source path moved and then handed
+    # them to the PDF reader.
+    pattern = os.path.splitext(art.get("resume_data_glob", "resumes/*.tex"))[0] + ".pdf"
     sources = art.get("pdf_sibling_extensions", [".yaml", ".tex"])
     out = []
     for path in sorted(glob.glob(os.path.join(root, pattern))):
@@ -687,7 +663,7 @@ IMPLEMENTED = {
     "char-cap", "placeholder-marker", "not-ready-entry", "font-floor",
     "internal-only-tracked", "orphan-rule-file", "pdf-banned-codepoint",
     "pdf-unknown-non-ascii", "resume-one-page", "resume-page-fill",
-    "typst-markup-shorthand", "tex-markup-shorthand",
+    "tex-markup-shorthand",
     "stale-citation", "reframe-vocabulary",
 }
 
@@ -731,7 +707,6 @@ def lint(root, cfg, paths=None):
     findings += check_font_floor(root, cfg)
     findings += check_internal_only(root, cfg)
     findings += check_rule_file_wiring(root, cfg)
-    findings += check_markup_shorthands(root, cfg)
     findings += check_tex_markup_shorthands(root, cfg)
     findings += check_reframe_vocabulary(root, cfg)
     findings += check_citations(root, cfg)
@@ -830,21 +805,24 @@ def render_manifest(cfg):
     if r:
         add("## Renderer")
         add("")
-        add(f"Pinned to typst {r.get('typst_version')}, characterized "
+        add(f"Pinned to {r.get('engine')} {r.get('version')}, characterized "
             f"{r.get('characterized')} by `{r.get('fixture')}`. A render against a "
-            f"different version refuses, because the transform table above is only "
+            f"different version refuses, because the transform table below is only "
             f"true of the version it was measured on.")
         add("")
-        add("Measured transforms, markup path only. Text arriving as a data value is "
-            "not parsed as markup and is not transformed.")
+        add("Measured transforms. The .tex master holds final wording as markup, so "
+            "every bullet travels this path; under the retired Typst path content "
+            "arrived as a data value and was not parsed as markup at all.")
         add("")
-        add("| Typed in .typ markup | Renders as |")
+        add("| Typed in .tex body text | Renders as |")
         add("|---|---|")
-        for seq, cp, name in (("--", "2013", "EN DASH"), ("---", "2014", "EM DASH"),
-                              ("...", "2026", "HORIZONTAL ELLIPSIS"),
-                              ("~", "00A0", "NO-BREAK SPACE"),
-                              ("straight quote", "2018/2019/201C/201D", "curly quotes")):
-            add(f"| `{seq}` | U+{cp} {name} |")
+        for seq, renders in (("--", "U+2013 EN DASH"), ("---", "U+2014 EM DASH"),
+                             ("``x''", "U+201C U+201D curly double quotes"),
+                             ("`x'", "U+2018 U+2019 curly single quotes"),
+                             ("'", "U+2019, the apostrophe"),
+                             ("...", "three ASCII periods, unchanged"),
+                             ("~", "an ordinary space, not U+00A0")):
+            add(f"| `{seq}` | {renders} |")
         add("")
     add("## Banned words")
     add("")

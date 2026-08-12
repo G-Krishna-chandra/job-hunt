@@ -19,18 +19,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 PY = sys.executable
 GATE = os.path.join(ROOT, "scripts", "apply_gate.py")
-# The clean baseline is generated rather than borrowed from a real application:
-# a control that starts from whatever happens to be in resumes/ inherits that
-# file's defects. RESPEC, the previous baseline, measures 81% fill and now fails
-# the floor, which would have made every refusal below unreadable.
-RESUME = "resumes/_gate_control.yaml"
-# Generated for the same reason as RESUME. This pointed at a real outreach draft and
-# overwrote it for the duration of every control, restoring it afterwards. That is
-# one failed restore away from destroying a draft holding real contacts, and it made
-# the ignored path control depend on a file no control had created.
+# Generated rather than pointed at a real draft. This was outreach/RESPEC.md and
+# was overwritten for the duration of every control and restored afterwards, which
+# is one failed restore away from destroying a draft holding real contacts, and it
+# made the ignored path control depend on a file no control had created.
 OUTREACH = "outreach/_gate_control.md"
 # A real tailored cut, because the .tex path's whole claim is that what the user
-# sends is what was checked. Cutting a fresh one per run would test the cutter.
+# sends is what was checked. Cutting a fresh one per run would test the cutter
+# rather than the gate.
 TEX = "resumes/NVIDIA_Dynamo_SWE_Intern.tex"
 EN_DASH, EM_DASH = "\u2013", "\u2014"
 # Assembled so this file carries no live pragma of its own.
@@ -40,7 +36,7 @@ PRAGMA = "writing-" + "lint:"
 def run_gate(extra=()):
     subprocess.run([PY, GATE, "--snapshot"], capture_output=True, text=True, cwd=ROOT)
     return subprocess.run(
-        [PY, GATE, "--run", "--resume-data", RESUME, "--outreach", OUTREACH, *extra],
+        [PY, GATE, "--run", "--resume-tex", TEX, "--outreach", OUTREACH, *extra],
         capture_output=True, text=True, cwd=ROOT)
 
 
@@ -82,11 +78,8 @@ def expect(name, proc, want_token, want_refusal=True):
 
 
 def build_baseline():
-    """A resume data file and an outreach draft that pass every rule."""
-    base = open(os.path.join(ROOT, "tests", "fixtures", "pdf", "clean.yaml"),
-                encoding="utf-8").read()
-    with open(os.path.join(ROOT, RESUME), "w", encoding="utf-8") as f:
-        f.write(base.replace("Clean Project", "Gate Control Baseline"))
+    """An outreach draft that passes every rule. The resume side of the baseline is
+    the committed tailored cut, which is the artifact the gate exists to check."""
     with open(os.path.join(ROOT, OUTREACH), "w", encoding="utf-8") as f:
         f.write(
             "# Gate control outreach draft\n"
@@ -127,22 +120,10 @@ def main():
           f"{tracked or 'no'}, linted by the gate: yes")
     results.append(not tracked)
 
-    # 3. rendered refusal, isolated. A pragma suppresses the source finding, so the
-    #    PDF check is the only thing left that can catch it.
-    with Saved(RESUME):
-        p = os.path.join(ROOT, RESUME)
-        s = open(p, encoding="utf-8").read().replace(
-            "  school: Test University",
-            f"  school: Test University {EN_DASH} Main Campus   # {PRAGMA} "
-            f'allow=banned-codepoint reason="control: the PDF check is the backstop"',
-            1)
-        open(p, "w", encoding="utf-8").write(s)
-        results.append(expect("rendered refusal", run_gate(), "pdf-banned-codepoint"))
-
-    # 3b. the .tex path renders and its PDF is checked. tex-pdf-unchecked recorded
-    #     that it did not, for as long as no engine was installed. A source pragma
-    #     suppresses the .tex finding, so the check on the rendered PDF is the only
-    #     thing that can catch the shorthand pdfTeX turns into an en dash.
+    # 3. rendered refusal, isolated. tex-pdf-unchecked recorded that the .tex path
+    #    stopped at source for as long as no engine was installed. A source pragma
+    #    suppresses the .tex finding, so the check on the rendered PDF is the only
+    #    thing left that can catch the shorthand pdfTeX turns into an en dash.
     with Saved(TEX):
         p = os.path.join(ROOT, TEX)
         s = open(p, encoding="utf-8").read().replace(
@@ -151,12 +132,7 @@ def main():
             f'allow=tex-markup-shorthand reason="control: the PDF check is the backstop"',
             1)
         open(p, "w", encoding="utf-8").write(s)
-        results.append(expect("tex rendered refusal", run_gate(["--resume-tex", TEX]),
-                              "pdf-banned-codepoint"))
-
-    # 3c. and the clean .tex must pass, or the refusal above proves nothing
-    results.append(expect("tex clean run", run_gate(["--resume-tex", TEX]),
-                          "GATE: PASSED", want_refusal=False))
+        results.append(expect("rendered refusal", run_gate(), "pdf-banned-codepoint"))
 
     # 4. stale artifact: a previous run's PDF substituted between render and lint
     stale = os.path.join(ROOT, "tests", "fixtures", "pdf", "twopage.pdf")
@@ -182,13 +158,25 @@ def main():
               f"exit={proc.returncode} (2 = the gate itself failed)")
         results.append(ok)
 
-    # 6. template identity: content interpolated into .typ source
-    with Saved("templates/resume.typ"):
-        p = os.path.join(ROOT, "templates", "resume.typ")
-        s = open(p, encoding="utf-8").read()
-        s += '\n#text[Interpolated bullet: built a Python -- Flask pipeline]\n'
+    # 6. template identity: a cut taken from an uncommitted master
+    with Saved("templates/master-resume.tex"):
+        p = os.path.join(ROOT, "templates", "master-resume.tex")
+        s = open(p, encoding="utf-8").read().replace(
+            "\\section{Education}", "\\section{Education and Awards}", 1)
         open(p, "w", encoding="utf-8").write(s)
         results.append(expect("template identity", run_gate(), "template-identity"))
+
+    # 6b. renderer pin: the transform table is only true of the measured engine
+    with Saved("writing-rules.toml"):
+        p = os.path.join(ROOT, "writing-rules.toml")
+        s = open(p, encoding="utf-8").read().replace(
+            'version = "3.141592653-2.6-1.40.29"', 'version = "0.0.0-not-installed"', 1)
+        open(p, "w", encoding="utf-8").write(s)
+        proc = run_gate()
+        ok = proc.returncode == 2 and "renderer version mismatch" in (proc.stdout + proc.stderr)
+        print(f"  {'renderer pin':<26} {'PASS' if ok else 'FAIL'}  "
+              f"exit={proc.returncode} (2 = the gate itself failed)")
+        results.append(ok)
 
     # 7. unregistered artifact
     with Saved("resumes/notes.txt"):
@@ -198,11 +186,11 @@ def main():
         with open(os.path.join(ROOT, "resumes", "notes.txt"), "a") as f:
             f.write("written after the snapshot\n")
         proc = subprocess.run(
-            [PY, GATE, "--run", "--resume-data", RESUME, "--outreach", OUTREACH],
+            [PY, GATE, "--run", "--resume-tex", TEX, "--outreach", OUTREACH],
             capture_output=True, text=True, cwd=ROOT)
         results.append(expect("unregistered artifact", proc, "unregistered-artifact"))
 
-    for junk in (RESUME, RESUME.replace(".yaml", ".pdf"), OUTREACH):
+    for junk in (OUTREACH, os.path.splitext(TEX)[0] + ".pdf"):
         p = os.path.join(ROOT, junk)
         if os.path.exists(p):
             os.remove(p)

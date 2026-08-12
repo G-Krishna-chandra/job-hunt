@@ -19,7 +19,8 @@ tex-pdf-unchecked and printed as four NOT CHECKED rule names on every run.
 What it refuses on:
 
   unregistered-artifact    a file was written that writing-rules.toml does not register
-  template-identity        the .typ handed to the renderer is not the committed template
+  template-identity        the master this was cut from is not the committed master
+  renderer-version         the engine is not the one the transform table was measured on
   stale-artifact           the PDF linted is not the one this run rendered
   linter-error-is-refusal  the linter exited 2, so its checks never ran
   any lint violation       in a generated source file or in the rendered PDF
@@ -38,8 +39,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LINTER = os.path.join(ROOT, "scripts", "lint_writing.py")
-BUILDER = os.path.join(ROOT, "scripts", "build_resume.py")
-TEMPLATE = os.path.join(ROOT, "templates", "resume.typ")
+TEMPLATE = os.path.join(ROOT, "templates", "master-resume.tex")
 SNAPSHOT = os.path.join(ROOT, ".apply-snapshot.json")
 SKIP_DIRS = {".git", ".venv", "node_modules", "__pycache__", "tests"}
 
@@ -116,26 +116,54 @@ def check_registry(cfg, produced):
 
 
 def check_template_identity():
-    """The Phase 3 measurement says a data value is never parsed as markup, so a
-    resume bullet cannot acquire a dash at render time. That holds only while the
-    renderer is handed the committed template and content arrives through the data
-    input. A build that interpolates a value into .typ source breaks it, and the
-    .typ scoped source gate would not see it, because the generated file is not
-    the committed template."""
-    proc = subprocess.run(["git", "-C", ROOT, "show", "HEAD:templates/resume.typ"],
-                          capture_output=True)
+    """The master a tailored resume was cut from must be the committed master.
+
+    The claim is weaker than the Typst one it replaces, and the difference is worth
+    stating. That version asserted content never reached .typ source, which is what
+    made the markup transform table safe for resume copy. The .tex master holds
+    final wording AS markup, so that guarantee is not available at any price and
+    tex-markup-shorthand checks the copy directly instead. What is left still earns
+    its place: a cut taken from an uncommitted master is an artifact the repo cannot
+    reproduce, and the tailored file alone does not record which master it came
+    from."""
+    proc = subprocess.run(
+        ["git", "-C", ROOT, "show", "HEAD:templates/master-resume.tex"],
+        capture_output=True)
     if proc.returncode != 0:
         return [f"template-identity  cannot read the committed template from git: "
                 f"{proc.stderr.decode().strip()}"]
     committed = hashlib.sha256(proc.stdout).hexdigest()
     if committed != sha(TEMPLATE):
         return [
-            "template-identity  templates/resume.typ differs from the committed copy.\n"
-            "      The renderer must be handed the committed template unchanged. If the\n"
-            "      edit is deliberate, commit it and re-run; if a build step generated\n"
-            "      it by interpolating content, that reintroduces every markup transform."
+            "template-identity  templates/master-resume.tex differs from the "
+            "committed copy.\n"
+            "      A cut taken from an uncommitted master cannot be reproduced from the\n"
+            "      repo. If the edit is deliberate, commit it and cut again."
         ]
     return []
+
+
+def assert_renderer_pinned(engine):
+    """The transform table in writing-rules.toml is only true of the engine it was
+    measured on, so a render against an unmeasured version refuses. Carried over
+    from the Typst path, where the same pin lived in the builder that is now gone;
+    an engine upgrade quietly changing a substitution is the reintroduction path
+    this repo exists to close."""
+    pin = load_config().get("renderer", {})
+    want = pin.get("version")
+    if not want:
+        return
+    proc = subprocess.run([engine, "--version"], capture_output=True, text=True)
+    have = proc.stdout.splitlines()[0] if proc.stdout else ""
+    if want not in have:
+        raise GateError(
+            f"renderer version mismatch: pinned to {pin.get('engine')} {want} in "
+            f"writing-rules.toml, and `{engine} --version` reports:\n"
+            f"      {have.strip() or '(nothing)'}\n"
+            f"      The transforms were characterized on {want} on "
+            f"{pin.get('characterized')}. Re-run {pin.get('fixture')} against the "
+            f"installed engine, confirm the table still holds, then move the pin."
+        )
 
 
 def render_tex(tex_path):
@@ -157,6 +185,7 @@ def render_tex(tex_path):
             "pdf-banned-codepoint, pdf-unknown-non-ascii, resume-one-page, and "
             "resume-page-fill cannot run against it. Install BasicTeX and re-run."
         )
+    assert_renderer_pinned(engine)
     src = os.path.abspath(tex_path)
     work = tempfile.mkdtemp(prefix="apply-gate-render-")
     try:
@@ -222,15 +251,6 @@ def gate(args):
 
     # 3. render, and remember exactly what was produced
     rendered = []
-    if args.resume_data:
-        out_pdf = os.path.splitext(args.resume_data)[0] + ".pdf"
-        proc = subprocess.run(
-            [sys.executable, BUILDER, "--data", args.resume_data, "--out", out_pdf],
-            capture_output=True, text=True)
-        if proc.returncode != 0:
-            refusals.append(f"render failed:\n      {proc.stderr.strip()}")
-        else:
-            rendered.append((out_pdf, sha(out_pdf)))
     if args.resume_tex:
         out_pdf, err = render_tex(args.resume_tex)
         if err:
@@ -286,7 +306,6 @@ def main():
     ap.add_argument("--snapshot", action="store_true",
                     help="record repo state before generation")
     ap.add_argument("--run", action="store_true", help="gate what was generated")
-    ap.add_argument("--resume-data", help="tailored resume data to render and check")
     ap.add_argument("--resume-tex",
                     help="tailored .tex from scripts/cut_resume.py; linted as source, "
                          "then rendered with pdflatex and linted as a PDF")

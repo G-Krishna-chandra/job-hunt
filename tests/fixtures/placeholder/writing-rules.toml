@@ -1,0 +1,6 @@
+[meta]
+updated = "2026-08-12"
+
+[artifacts]
+resume_data_glob = "resumes/*.tex"
+placeholder_markers = ["CONFIRM", "AWAITING WRITE-UP"]

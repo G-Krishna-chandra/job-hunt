@@ -20,7 +20,7 @@ manifest = "WRITING-RULES.md"
 # What gets scanned
 # ---------------------------------------------------------------------------
 [scan]
-extensions = [".md", ".typ", ".tex", ".yaml", ".yml", ".json", ".py", ".txt", ".csv", ".toml"]
+extensions = [".md", ".tex", ".yaml", ".yml", ".json", ".py", ".txt", ".csv", ".toml"]
 extra_files = [".gitignore"]
 exclude_dirs = [".git", ".venv", "node_modules", "__pycache__", ".pytest_cache"]
 
@@ -53,10 +53,9 @@ reason = "MIDDLE DOT, deliberate separator in the outreach signature line."
 [[codepoints.pdf_allow]]
 cp = "2022"
 dated = "2026-08-10"
-reason = """BULLET, emitted by Typst's list marker in templates/resume.typ. Cannot \
-appear in source, so it is allowed in rendered output only. U+00D7 is deliberately \
-NOT pre-allowed: it appears in the input resume PDF, which the pipeline does not \
-produce, so its appearance in pipeline output would be a decision to make then."""
+reason = '''BULLET, the list marker. Emitted by Typst's list until 2026-08-12 and by
+the \labelitemi redefinition in templates/master-resume.tex since. Cannot appear in
+source, so it is allowed in rendered output only.'''
 
 [[codepoints.source_allow]]
 cp = "00D7"
@@ -73,25 +72,27 @@ reason = "MULTIPLICATION SIGN, as the source allowlist entry. Reaches the PDF fr
 [[codepoints.pdf_allow]]
 cp = "2018"
 dated = "2026-08-10"
-reason = """Renderer emitted. Typst smartquote converts a straight ASCII quote typed \
-as markup into a curly one. Correct typography in a PDF, and not the tell we are \
-chasing. Curly quotes stay banned in source, so the provenance split holds: the \
-source gate catches pasted ones, the PDF gate tolerates rendered ones."""
+reason = """Renderer emitted. pdfTeX converts a typed quote into a curly one, measured \
+2026-08-12 by tests/characterize_tex.py; Typst's smartquote did the same before it. \
+Correct typography in a PDF, and not the tell we are chasing. Curly quotes stay banned \
+in source, so the provenance split holds: the source gate catches pasted ones, the PDF \
+gate tolerates rendered ones. These four entries were dead code until 2026-08-12, \
+because check_pdf tested the ban before the allowlist."""
 
 [[codepoints.pdf_allow]]
 cp = "2019"
 dated = "2026-08-10"
-reason = "Renderer emitted by smartquote, as U+2018. Also the rendered form of a typed apostrophe."
+reason = "Renderer emitted, as U+2018. This is the rendered form of a typed apostrophe and is the one that actually occurs: the master holds several."
 
 [[codepoints.pdf_allow]]
 cp = "201C"
 dated = "2026-08-10"
-reason = "Renderer emitted by smartquote, as U+2018."
+reason = "Renderer emitted, as U+2018."
 
 [[codepoints.pdf_allow]]
 cp = "201D"
 dated = "2026-08-10"
-reason = "Renderer emitted by smartquote, as U+2018."
+reason = "Renderer emitted, as U+2018."
 
 # ---------------------------------------------------------------------------
 # Words. Moved here from content/rite-internship.yaml, which now points at this file.
@@ -107,53 +108,22 @@ banned = ["robust", "leverage", "seamless", "comprehensive"]  # writing-lint: al
 heading_regex = '^#{1,6}\s.*?\((\d+)\s*char(?:acter)?\s*cap'
 
 # ---------------------------------------------------------------------------
-# Font floor. CLAUDE.md states 10pt. The document wide body size must meet it.
-# Sub floor sites are legal only when named here, and their size is asserted
-# exactly, so a future squeeze to fit a page fails instead of passing quietly.
-# If you move one of these lines deliberately, update its line number here.
+# Font floor. The document wide body size must meet 10pt. Sub floor sites are legal
+# only when named here, and their size is asserted exactly, so a future squeeze to
+# fit a page fails instead of passing quietly. If you move one of these lines
+# deliberately, update its line number here.
+#
+# Retargeted 2026-08-12 from templates/resume.typ to the .tex master. It reads the
+# two places a .tex states a size as a number, \documentclass[Npt] and
+# \fontsize{N pt}. Named macros such as \small carry no number and are not read, so
+# this is a narrower check than the Typst one it replaces, where every size was
+# numeric. That limit is recorded on the rule rather than left to be discovered.
+# templates/master-resume.tex has no sub floor site today: the only numeric sizes
+# in it are the 10pt class option and the 25pt name in the header.
 # ---------------------------------------------------------------------------
 [font]
 floor_pt = 10
-files = ["templates/resume.typ"]
-
-[[font.sub_floor_sites]]
-file = "templates/resume.typ"
-line = 49
-size_pt = 9
-dated = "2026-08-10"
-reason = "Header contact line accent. Deliberate since the template was written, not a squeeze to fit."
-
-[[font.sub_floor_sites]]
-file = "templates/resume.typ"
-line = 88
-size_pt = 9
-dated = "2026-08-10"
-reason = "Project link accent in the entry meta column. Deliberate, same vintage."
-
-# ---------------------------------------------------------------------------
-# Renderer pin. The transform characterization in tests/characterize_typst.py is
-# only true of the version it was measured against. A renderer upgrade silently
-# changing a substitution is the reintroduction path this whole exercise closes,
-# so the render refuses to run against an unmeasured version.
-# ---------------------------------------------------------------------------
-[renderer]
-typst_version = "0.15.0"
-characterized = "2026-08-10"
-fixture = "tests/characterize_typst.py"
-
-# ---------------------------------------------------------------------------
-# Typst markup shorthands. Measured 2026-08-10 on typst 0.15.0:
-#   --  -> U+2013    ---  -> U+2014    ...  -> U+2026    ~  -> U+00A0
-# These fire ONLY for text typed as markup in a .typ file. Text arriving as a
-# YAML value through the template is not parsed as markup and is not transformed,
-# which is why this check is scoped to .typ files and not to content or docs.
-# Comments are stripped first: every -- in templates/resume.typ today sits inside
-# a // comment, and a repo wide ban would flag --user, --repo, and --manifest
-# across nine files of correct command examples.
-# ---------------------------------------------------------------------------
-[markup]
-files = ["templates/resume.typ"]
-shorthands = ["--", "...", "~"]
+files = ["templates/master-resume.tex"]
 
 # ---------------------------------------------------------------------------
 # TeX markup shorthands. Measured 2026-08-12 on pdfTeX 3.141592653-2.6-1.40.29
@@ -189,18 +159,31 @@ globs = ["resumes/*.tex"]
 shorthands = ["--"]
 
 # ---------------------------------------------------------------------------
+# Renderer pin, carried over from the Typst path it replaces. The transform table
+# above is only true of the engine it was measured on, and an engine upgrade
+# quietly changing a substitution is the reintroduction path this whole exercise
+# closes. A render against an unmeasured version refuses rather than proceeding.
+# ---------------------------------------------------------------------------
+[renderer]
+engine = "pdflatex"
+version = "3.141592653-2.6-1.40.29"
+characterized = "2026-08-12"
+fixture = "tests/characterize_tex.py"
+
+# ---------------------------------------------------------------------------
 # Generated artifacts
 # ---------------------------------------------------------------------------
 [artifacts]
-resume_data_glob = "resumes/*.yaml"
+# The tailored resume. This was resumes/*.yaml while a data file was rendered by
+# Typst. Nothing generates one now, so leaving it there would have left
+# placeholder-marker and not-ready-entry sweeping an empty set and reporting clean.
+resume_data_glob = "resumes/*.tex"
 portfolio = "content/portfolio.yaml"
 # A pipeline produced PDF is one with a sibling source file of the same stem. That
 # is what makes resumes/Your Full Name's Resume.pdf an input rather than output,
-# without naming it in an exemption list that would outlive its reason. The .tex is
-# listed because the resume source moved there; reading only .yaml would have left
-# every rendered resume unswept while appearing to cover them.
+# without naming it in an exemption list that would outlive its reason.
 pdf_requires_sibling_data = true
-pdf_sibling_extensions = [".yaml", ".tex"]
+pdf_sibling_extensions = [".tex"]
 placeholder_markers = ["CONFIRM", "AWAITING WRITE-UP"]
 not_ready_marker = "AWAITING WRITE-UP"
 max_pages = 1
@@ -243,8 +226,8 @@ target_fill = 0.932
 # which lint scope applies to it.
 # ---------------------------------------------------------------------------
 [[artifacts.registry]]
-pattern = "resumes/*.yaml"
-kind = "tailored resume data"
+pattern = "resumes/*.tex"
+kind = "tailored resume, cut from templates/master-resume.tex"
 scope = "source"
 
 # ---------------------------------------------------------------------------
@@ -390,9 +373,9 @@ id = "not-ready-entry"
 status = "enforced"
 title = "An entry flagged not ready must not render onto a resume"
 sources = [
-  { file = "content/portfolio.yaml", line = 98, quote = "moment that lands. Until then this entry must NO" },
-  { file = "content/portfolio.yaml", line = 108, quote = "\"AWAITING WRITE-UP: 1-2 bullets on what you ship" },
+  { file = "content/portfolio.yaml", line = 9, quote = "An entry here whose bullets carry AWAITING WRITE-UP must not appear in a cut" },
 ]
+note = "Retargeted 2026-08-12 onto the tailored .tex, matched by entry id against the portfolio's own ids. The rite entry was the only one carrying the marker, and it was stale: the write-up had landed in content/rite-internship.yaml and the master had been carrying its bullets for a day. Syncing the library to the master closed it, so the marker now flags only entries that genuinely have no write-up."
 
 [[rules]]
 id = "resume-one-page"
@@ -400,7 +383,7 @@ status = "enforced"
 title = "A rendered resume is one page"
 sources = [
   { file = "CLAUDE.md", line = 130, quote = "Keep it to one page by cutting entries" },
-  { file = ".claude/commands/apply.md", line = 30, quote = "the PDF. Confirm it's one page." },
+  { file = ".claude/commands/apply.md", line = 31, quote = "checks the page count and the fill" },
 ]
 
 [[rules]]
@@ -426,7 +409,7 @@ id = "font-floor"
 status = "enforced"
 title = "Body text is at least 10pt, sub floor accents named here only"
 sources = [
-  { file = "templates/resume.typ", line = 14, quote = "size: 10pt" },
+  { file = "templates/master-resume.tex", line = 6, quote = "\\documentclass[10pt, letterpaper]{article}" },
   { note = "the floor itself now lives in [font] floor_pt in this file; the CLAUDE.md prose was removed when the resume source moved to .tex" },
 ]
 
@@ -446,15 +429,6 @@ title = "A file declaring generation rules must be referenced from an entry poin
 sources = [
   { note = "derived from content/rite-internship.yaml being unreferenced" },
 ]
-
-[[rules]]
-id = "typst-markup-shorthand"
-status = "enforced"
-title = "No transformable shorthand in .typ markup text"
-sources = [
-  { note = "measured, not stated: tests/characterize_typst.py" },
-]
-note = "Scoped to .typ files with comments stripped. A double hyphen in a YAML value is safe and is not flagged, because the content path does not transform it."
 
 [[rules]]
 id = "stale-citation"
@@ -499,10 +473,16 @@ sources = [
 id = "template-identity"
 status = "enforced"
 enforcer = "scripts/apply_gate.py"
-title = "The .typ handed to the renderer is the committed template, and content arrives as data"
+title = "The master a tailored resume was cut from is the committed master"
 sources = [
-  { note = "the Phase 3 finding holds only while content is never interpolated into .typ source" },
+  { note = "retargeted 2026-08-12 from templates/resume.typ to templates/master-resume.tex" },
 ]
+note = """The claim changed with the renderer and is weaker than it was. Under Typst
+this asserted that content never reached .typ source, which is what made the markup
+transform table safe for resume copy. The .tex master holds final wording AS markup,
+so that guarantee is not available at any price and tex-markup-shorthand replaces it
+by checking the copy directly. What remains is worth keeping on its own: a cut made
+from an uncommitted master is an artifact the repo cannot reproduce."""
 
 [[rules]]
 id = "linter-error-is-refusal"
@@ -516,18 +496,20 @@ sources = [
 [[rules]]
 id = "nbsp-capability"
 status = "declared"
-title = "A deliberate non breaking space is unavailable in the template"
+title = "A deliberate non breaking space costs nothing under pdfTeX, and cost the capability under Typst"
 sources = [
   { note = "consequence of banning U+00A0, recorded as a capability given up" },
 ]
-reason = """Not merely a banned character. Typst writes a non breaking space as ~, \
-which renders to U+00A0, so the template cannot hold one at all. That is the right \
-default for a one page resume, where the places a non breaking space would help are \
-few and the risk of an invisible banned character is constant. If you ever want one, \
-this is the entry to argue with rather than a rule to work around. Related: poppler \
-normalizes U+00A0 to a space while the stdlib extractor preserves it, so the stdlib \
-extractor's conservatism is load bearing. If authority for the PDF check ever moves to \
-poppler, this stops being detected and nothing would announce that."""
+reason = """This entry was true of Typst and is not true of pdfTeX, which is the kind \
+of stale claim a measurement is for. Typst wrote a non breaking space as ~ and rendered \
+it to U+00A0, so the template could not hold one at all. Measured 2026-08-12 by \
+tests/characterize_tex.py: under pdfTeX a ~ is a non breaking space in the layout and \
+extracts as an ordinary space, introducing no banned codepoint. So the capability is \
+back, and the ban on U+00A0 no longer costs it. The entry stays because the rest of it \
+still holds: poppler normalizes U+00A0 to a space while the stdlib extractor preserves \
+it, so a pasted one is caught only by the stdlib extractor's conservatism. If authority \
+for the PDF check ever moves to poppler, that stops being detected and nothing would \
+announce it."""
 
 [[rules]]
 id = "tex-markup-shorthand"
@@ -555,7 +537,7 @@ status = "declared"
 title = "Never invent metrics"
 sources = [
   { file = "CLAUDE.md", line = 22, quote = "Never invent metrics. Use only numbers already i" },
-  { file = "content/portfolio.yaml", line = 16, quote = "All metrics here trace to the resume or a repo R" },
+  { file = "content/portfolio.yaml", line = 20, quote = "All metrics here trace to the resume or a repo R" },
   { file = "content/rite-internship.yaml", line = 11, quote = "Never state a metric that is not in the metrics" },
 ]
 reason = """Cross checking numbers in a generated resume against source files collides \
@@ -646,7 +628,7 @@ status = "declared"
 title = "Never auto-submit an application or auto-send an email"
 sources = [
   { file = "CLAUDE.md", line = 146, quote = "Automate everything up to the moment of submissi" },
-  { file = ".claude/commands/apply.md", line = 52, quote = "Do NOT submit the application or send anything." },
+  { file = ".claude/commands/apply.md", line = 53, quote = "Do NOT submit the application or send anything." },
 ]
 reason = "A property of operator behaviour, not of file contents."
 

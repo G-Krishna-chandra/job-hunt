@@ -14,8 +14,8 @@ endif
 controls:             ## every rule demonstrated capable of failing, printed first
 	$(PY) tests/negative_control.py
 
-characterize:         ## re-measure what the renderer does to text
-	$(PY) tests/characterize_typst.py
+characterize:         ## re-measure what pdflatex does to text
+	$(PY) tests/characterize_tex.py
 
 manifest:             ## regenerate WRITING-RULES.md from the config
 	$(PY) scripts/lint_writing.py --manifest

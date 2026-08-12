@@ -1,20 +1,20 @@
 [meta]
-updated = "2026-08-10"
+updated = "2026-08-12"
 
 [font]
 floor_pt = 10
-files = ["templates/resume.typ"]
+files = ["templates/master-resume.tex"]
 
 [[font.sub_floor_sites]]
-file = "templates/resume.typ"
+file = "templates/master-resume.tex"
 line = 4
 size_pt = 9
-dated = "2026-08-10"
+dated = "2026-08-12"
 reason = "named accent one"
 
 [[font.sub_floor_sites]]
-file = "templates/resume.typ"
+file = "templates/master-resume.tex"
 line = 5
 size_pt = 9
-dated = "2026-08-10"
 reason = "named accent two"
+dated = "2026-08-12"
