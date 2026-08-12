@@ -59,6 +59,10 @@ CONTROLS = {
                              (["--root", f"{FIX}/cover_letter"], 3)],
     # line 2 emits a skill with real provenance and must pass; line 3 emits one
     # whose used_in is empty, which reframe-vocabulary permits and only this catches
+    # the good and unsent records must not fire; only the 20-day one does
+    "followup-window":      [(["--root", f"{FIX}/followup"], 2)],
+    # line 4 is the target with no verification field
+    "contact-verification": [(["--root", f"{FIX}/verification"], 4)],
     "skill-provenance":     [(["--root", f"{FIX}/skill_provenance"], 3)],
     "cover-letter-length":  [(["--root", f"{FIX}/cover_letter_length"], 1)],
 }

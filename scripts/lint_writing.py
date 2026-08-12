@@ -703,6 +703,99 @@ def check_skill_provenance(root, cfg):
     return findings
 
 
+def _application_records(root, cfg):
+    jf = cfg.get("job_folder", {})
+    pattern = os.path.join(root, jf.get("root", "job-content"), "*",
+                           jf.get("record", "application.json"))
+    return sorted(glob.glob(pattern))
+
+
+def check_followup_window(root, cfg):
+    """A sent application has a follow-up date 5 to 7 days out.
+
+    This was declared and unenforceable for one reason: nothing recorded a send
+    date, so the gap could only be measured from the day a tracker row was added,
+    and enforcing it would have meant inventing a field to satisfy a checker.
+    application.json now carries sent_at, set when the user confirms sending, so the
+    rule became checkable by recording the data it needs. Same move as splitting
+    internal_only into gitignored sidecars: the rule was in the wrong shape, not
+    beyond checking.
+
+    Unsent applications are not checked. A follow-up date before a send date is
+    meaningless, not late.
+    """
+    import datetime
+    win = cfg.get("outreach", {})
+    lo, hi = win.get("followup_min_days"), win.get("followup_max_days")
+    if not (lo and hi):
+        return []
+    findings = []
+    for path in _application_records(root, cfg):
+        data = _load_yaml(path)                    # JSON is a subset of YAML
+        sent = data.get("sent_at")
+        if not sent:
+            continue
+        due = (data.get("outreach") or {}).get("followup_date")
+        lines = read_lines(path)
+        lineno = next((i for i, l in enumerate(lines, 1) if "sent_at" in l), 1)
+        if not due:
+            findings.append(Finding(
+                "followup-window", path, lineno, 1,
+                f"sent on {sent} with no followup_date; the playbook says one "
+                f"follow-up {lo} to {hi} days out, then stop",
+            ))
+            continue
+        try:
+            gap = (datetime.date.fromisoformat(due)
+                   - datetime.date.fromisoformat(sent)).days
+        except ValueError as e:
+            findings.append(Finding("followup-window", path, lineno, 1,
+                                    f"unreadable date: {e}"))
+            continue
+        if not lo <= gap <= hi:
+            findings.append(Finding(
+                "followup-window", path, lineno, 1,
+                f"follow-up is {gap} day(s) after the send, outside the {lo} to "
+                f"{hi} day window",
+            ))
+    return findings
+
+
+def check_contact_verification(root, cfg):
+    """Every outreach target records where its address came from.
+
+    A pattern address, first.last@company.com, is a hypothesis about the company's
+    format, not a fact about the person. Unlabelled, it sits in a table looking
+    exactly like an address pulled from a public commit, and it gets sent. So the
+    field is required rather than optional, and its value has to be one this repo
+    knows how to read.
+    """
+    allowed_values = cfg.get("outreach", {}).get("verification_values")
+    if not allowed_values:
+        return []
+    findings = []
+    for path in _application_records(root, cfg):
+        data = _load_yaml(path)
+        lines = read_lines(path)
+        for target in (data.get("outreach") or {}).get("targets", []) or []:
+            name = target.get("name") or target.get("email") or "?"
+            value = target.get("verification")
+            lineno = next((i for i, l in enumerate(lines, 1) if name in l), 1)
+            if not value:
+                findings.append(Finding(
+                    "contact-verification", path, lineno, 1,
+                    f'target "{name}" has no verification field, so a guessed '
+                    f"address is indistinguishable from a confirmed one",
+                ))
+            elif value not in allowed_values:
+                findings.append(Finding(
+                    "contact-verification", path, lineno, 1,
+                    f'target "{name}" has verification "{value}", which is not one '
+                    f"of {', '.join(allowed_values)}",
+                ))
+    return findings
+
+
 def check_cover_letter_length(root, cfg):
     """A cover letter's body sits inside a word range.
 
@@ -870,7 +963,7 @@ IMPLEMENTED = {
     "pdf-unknown-non-ascii", "resume-one-page", "resume-page-fill",
     "tex-markup-shorthand",
     "stale-citation", "reframe-vocabulary", "cover-letter-length",
-    "skill-provenance",
+    "skill-provenance", "followup-window", "contact-verification",
 }
 
 
@@ -913,7 +1006,8 @@ def lint(root, cfg, paths=None):
         for check in (check_placeholders, check_not_ready, check_font_floor,
                       check_rule_file_wiring, check_tex_markup_shorthands,
                       check_reframe_vocabulary, check_cover_letter_length,
-                      check_skill_provenance):
+                      check_skill_provenance, check_followup_window,
+                      check_contact_verification):
             findings += [f for f in check(root, cfg)
                          if os.path.abspath(f.path) in wanted]
         return findings
@@ -929,6 +1023,8 @@ def lint(root, cfg, paths=None):
     findings += check_reframe_vocabulary(root, cfg)
     findings += check_cover_letter_length(root, cfg)
     findings += check_skill_provenance(root, cfg)
+    findings += check_followup_window(root, cfg)
+    findings += check_contact_verification(root, cfg)
     findings += check_citations(root, cfg)
     for pdf in _pipeline_pdfs(root, cfg):
         findings += check_pdf(pdf, cfg)

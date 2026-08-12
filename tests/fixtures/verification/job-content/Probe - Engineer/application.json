@@ -1,0 +1,6 @@
+{
+  "outreach": { "targets": [
+    { "name": "Real Person", "email": "a@b.com", "verification": "confirmed" },
+    { "name": "Guessed Person", "email": "c@d.com" }
+  ] }
+}

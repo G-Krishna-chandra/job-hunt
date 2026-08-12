@@ -357,6 +357,19 @@ scope = "source"
 # Re-measure this if the master's geometry changes. It is a property of the page,
 # not a preference.
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# Outreach. Apply first, then reach out referencing the application.
+#
+# verification_values is the vocabulary a target's provenance may use. "confirmed"
+# means the address came from a source that IS the address, such as the author field
+# of a public commit. A corporate pattern guess is never confirmed by being
+# plausible, and unlabelled it sits in a table looking exactly like a real one.
+# ---------------------------------------------------------------------------
+[outreach]
+followup_min_days = 5
+followup_max_days = 7
+verification_values = ["confirmed", "hunter verified", "hunter rejected", "unverified guess"]
+
 [skills]
 cap_chars = 170
 bank = "skills_bank"
@@ -737,14 +750,21 @@ reason = "Requires knowing which sense a keyword carries in a sentence."
 
 [[rules]]
 id = "followup-window"
-status = "declared"
-title = "Set a follow-up date 5 to 7 days out"
+status = "enforced"
+title = "A sent application has a follow-up date 5 to 7 days out"
 sources = [
-  { file = "CLAUDE.md", line = 143, quote = "Append a row to jobs/tracker.csv with every fiel" },
+  { note = "moved from declared to enforced 2026-08-12, when application.json gained sent_at" },
 ]
-reason = """Nothing in the repo records a send date, so the gap in jobs/tracker.csv is \
-measured from the date a row was added rather than from a send. Enforcing it would mean \
-inventing a field to satisfy a checker. Recording send dates is a product decision."""
+note = "Declared and unenforceable until the data existed. Nothing recorded a send date, so the gap could only be measured from the day a tracker row was added, and enforcing it would have meant inventing a field to satisfy a checker. sent_at is set when the user confirms sending, which made the rule checkable without inventing anything. Same move as splitting internal_only into gitignored sidecars: the rule was in the wrong shape, not beyond checking. Unsent applications are not checked, because a follow-up date before a send is meaningless rather than late."
+
+[[rules]]
+id = "contact-verification"
+status = "enforced"
+title = "Every outreach target records where its address came from"
+sources = [
+  { note = "a guessed address that looks like a confirmed one gets sent" },
+]
+note = "A corporate pattern address is a hypothesis about the company's format, not a fact about the person. HUNTER_API_KEY is not set, so nothing pattern derived is checked here; scripts/outreach.py puts those under a heading that says so rather than in the send-ready table. This rule enforces the labelling, which is the part a machine can check. It cannot check whether a label is true."
 
 [[rules]]
 id = "tone"

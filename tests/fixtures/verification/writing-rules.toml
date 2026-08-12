@@ -1,0 +1,9 @@
+[meta]
+updated = "2026-08-12"
+
+[outreach]
+verification_values = ["confirmed", "unverified guess"]
+
+[job_folder]
+root = "job-content"
+record = "application.json"

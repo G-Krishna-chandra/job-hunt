@@ -202,6 +202,53 @@ def main():
         "%% END ENTRY: technologies\n"
     ))
 
+    # --- followup-window: sent, with a follow-up outside the window -----------
+    # The first record is sent with a follow-up 6 days out and must pass. The
+    # second is sent with one 20 days out and must fail. A third is unsent with no
+    # follow-up at all and must pass, because a follow-up date before a send is
+    # meaningless rather than late.
+    write("followup/writing-rules.toml", (
+        "[meta]\n"
+        'updated = "2026-08-12"\n'
+        "\n"
+        "[outreach]\n"
+        "followup_min_days = 5\n"
+        "followup_max_days = 7\n"
+        "\n"
+        "[job_folder]\n"
+        'root = "job-content"\n'
+        'record = "application.json"\n'
+    ))
+    write("followup/job-content/Good - Engineer/application.json",
+          '{\n  "sent_at": "2026-08-01",\n'
+          '  "outreach": { "followup_date": "2026-08-07", "targets": [] }\n}\n')
+    write("followup/job-content/Late - Engineer/application.json",
+          '{\n  "sent_at": "2026-08-01",\n'
+          '  "outreach": { "followup_date": "2026-08-21", "targets": [] }\n}\n')
+    write("followup/job-content/Unsent - Engineer/application.json",
+          '{\n  "sent_at": null,\n'
+          '  "outreach": { "followup_date": null, "targets": [] }\n}\n')
+
+    # --- contact-verification: a target with no provenance on its address ------
+    # The first target is labelled and must pass; the second has no verification
+    # field, which is the case where a guess sits in a table looking confirmed.
+    write("verification/writing-rules.toml", (
+        "[meta]\n"
+        'updated = "2026-08-12"\n'
+        "\n"
+        "[outreach]\n"
+        'verification_values = ["confirmed", "unverified guess"]\n'
+        "\n"
+        "[job_folder]\n"
+        'root = "job-content"\n'
+        'record = "application.json"\n'
+    ))
+    write("verification/job-content/Probe - Engineer/application.json",
+          '{\n  "outreach": { "targets": [\n'
+          '    { "name": "Real Person", "email": "a@b.com", "verification": "confirmed" },\n'
+          '    { "name": "Guessed Person", "email": "c@d.com" }\n'
+          '  ] }\n}\n')
+
     # --- path safety: a job name carrying every character that breaks a shell --
     # Not a mini repo for the linter. tests/path_control.py drives the real cutter,
     # the real renderer, and the real gate against this name. A comma, an

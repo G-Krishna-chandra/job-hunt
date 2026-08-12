@@ -1,0 +1,10 @@
+[meta]
+updated = "2026-08-12"
+
+[outreach]
+followup_min_days = 5
+followup_max_days = 7
+
+[job_folder]
+root = "job-content"
+record = "application.json"

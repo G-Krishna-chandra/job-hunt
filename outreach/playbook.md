@@ -1,5 +1,25 @@
 # Outreach playbook
 
+## Send order
+
+Apply first, then reach out referencing the application. An email that arrives
+before the application asks the reader to do the work of finding you, and the
+ask stops being low. `scripts/outreach.py` prints this on every draft it writes.
+
+## Addresses you may send to
+
+An address pulled from a public commit author field IS the address. A corporate
+pattern guess is a hypothesis about the company's format, and unlabelled it sits
+in a table looking exactly like a real one. HUNTER_API_KEY is not set, so nothing
+pattern derived is verified here; those go under a heading that says so and are
+checked by hand before sending, or dropped. contact-verification enforces the
+labelling; it cannot enforce that a label is true.
+
+## LinkedIn
+
+Never scraped. The loop emits a search string to paste into LinkedIn search plus
+the connection note, already under the cap. The user finds the person.
+
 The goal of outreach is a referral or a 15-minute conversation, not "please hire me".
 A referral is a small favor for the other person (many companies pay employees a
 bonus for referring someone who gets hired), so it's a lower ask than it feels.
