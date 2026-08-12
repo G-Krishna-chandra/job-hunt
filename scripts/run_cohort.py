@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""
+Fetch and record one age cohort from the batch, before anything is generated.
+
+    python scripts/run_cohort.py --cohort 0 --cache /tmp/listings.json
+
+Does the mechanical half of a run and nothing that needs judgment: creates the job
+folder, fetches the posting, applies the eligibility checks that can only be made
+against the FETCHED TEXT, and writes the application record. Selection, the cover
+letter, and the gate are separate steps, because they are not mechanical.
+
+Two rules from the brief are enforced here rather than remembered.
+
+NEVER INFER A JD. If the fetch fails, or returns so little text that it is clearly
+the page chrome rather than the posting, the row is recorded as a fetch failure and
+skipped. A resume tailored against a posting guessed from a title or a URL slug is
+worse than no application.
+
+ELIGIBILITY IS CONFIRMED, NOT SUSPECTED. A row is dropped for citizenship only when
+the fetched text says so. The structured listing does not carry it for this window,
+and a defense contractor in the company name is a suspicion rather than a fact. So
+every row is fetched, and only a confirmed requirement drops it.
+"""
+import argparse
+import datetime
+import json
+import os
+import re
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+
+# Below this, what came back is navigation and boilerplate rather than a posting.
+# Measured: a real posting in this batch runs 600 to 1800 words; the Quantbot page,
+# a JavaScript shell, returned 143 and all of it was site chrome.
+MIN_JD_WORDS = 250
+
+
+def fetch_jd(url, timeout=90):
+    """-> (text, error). Never returns a guess."""
+    proc = subprocess.run(
+        [sys.executable, os.path.join(ROOT, "scripts", "fetch_jd.py"), url],
+        capture_output=True, text=True, timeout=timeout)
+    if proc.returncode != 0:
+        return None, (proc.stderr.strip().splitlines() or ["fetch_jd failed"])[-1][:200]
+    text = proc.stdout
+    words = len(text.split())
+    if words < MIN_JD_WORDS:
+        return None, (f"returned {words} words, below the {MIN_JD_WORDS} word floor; "
+                      f"that is page chrome, not a posting")
+    return text, None
+
+
+def eligibility(jd_text):
+    """-> reason to drop, or None. Read from the posting, never from the title."""
+    import batch
+    m = batch.CITIZENSHIP.search(jd_text)
+    if m:
+        line = next((l.strip() for l in jd_text.splitlines()
+                     if m.group(0).lower() in l.lower()), m.group(0))
+        return f"the posting requires US citizenship or a clearance: {line[:160]!r}"
+    return None
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
+    ap.add_argument("--cohort", type=int, required=True, help="age in whole days")
+    ap.add_argument("--cache", help="listings JSON cache")
+    ap.add_argument("--window", type=int, default=5)
+    ap.add_argument("--limit", type=int, help="stop after this many, for a dry run")
+    args = ap.parse_args()
+
+    import application
+    import batch
+
+    listings = batch.fetch_listings(cache=args.cache)
+    kept, _dropped = batch.filter_rows(listings, window_days=args.window)
+    rows = [r for r in kept if int(batch.age_days(r)) == args.cohort]
+    if args.limit:
+        rows = rows[: args.limit]
+    print(f"cohort {args.cohort}d: {len(rows)} row(s)\n")
+
+    results = []
+    for row in rows:
+        job = application.Job.for_posting(row["company_name"], row["title"])
+        # The folder is created only once there is something to put in it. An empty
+        # job folder is not an application, and leaving one behind would put a row
+        # the run rejected into the same shape as a row it accepted.
+        text, error = fetch_jd(row["url"])
+        if error:
+            results.append((row, "fetch failed", error))
+            print(f"  FETCH FAILED  {job.name[:64]}\n      {error}")
+            continue
+        drop = eligibility(text)
+        if drop:
+            results.append((row, "ineligible", drop))
+            print(f"  INELIGIBLE    {job.name[:64]}\n      {drop}")
+            continue
+        job.ensure()
+        with open(job.jd, "w", encoding="utf-8") as f:
+            f.write(text)
+        record = application.new_record(
+            company=row["company_name"], role=row["title"],
+            source_url=row["url"])
+        record["listing"] = {"category": row.get("category"),
+                             "source": row.get("source"),
+                             "sponsorship": row.get("sponsorship"),
+                             "degrees": row.get("degrees"),
+                             "locations": row.get("locations"),
+                             "age_days_at_fetch": int(batch.age_days(row))}
+        job.write_record(record)
+        results.append((row, "fetched", f"{len(text.split())} words"))
+        print(f"  ok            {job.name[:64]}  ({len(text.split())} words)")
+
+    print()
+    for state in ("fetched", "ineligible", "fetch failed"):
+        n = sum(1 for _r, s, _d in results if s == state)
+        print(f"  {state:<14} {n}")
+    out = os.path.join(ROOT, "job-content",
+                       f"_cohort-{args.cohort}d-fetch.json")
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump([{"company": r["company_name"], "title": r["title"],
+                    "url": r["url"], "state": s, "detail": d}
+                   for r, s, d in results], f, indent=2)
+    print(f"\nwrote {os.path.relpath(out, ROOT)}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

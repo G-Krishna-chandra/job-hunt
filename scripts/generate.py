@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""
+Generate the mechanical artifacts for one already fetched job folder.
+
+    python scripts/generate.py --job "<folder>" --keep rite,satven,... \
+        --prefer systems_ml,languages,infrastructure,data \
+        --coursework "Data Structures & Algorithms, ..."
+
+Runs skill selection against the posting, cuts and writes the resume, builds the
+question sheet, scaffolds the cover letter, and writes the outreach draft. It does
+NOT write the letter's prose and it does NOT gate: the first needs judgment and the
+second is a separate step by design, so that nothing here can present its own output
+as checked.
+
+Identical cuts are reused rather than re-derived. Two postings that classify the same
+way produce the same resume, and manufacturing a difference to look tailored is
+worse than sharing one: it is the same document with noise added. This records the
+sha of each rendered resume so folders sharing a render can be named.
+"""
+import argparse
+import hashlib
+import os
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+
+
+def run(argv, **kw):
+    proc = subprocess.run([sys.executable] + argv, capture_output=True, text=True,
+                          cwd=ROOT, **kw)
+    if proc.returncode != 0:
+        raise SystemExit(f"{argv[0]} failed:\n{proc.stderr.strip()[:600]}")
+    return proc.stdout
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
+    ap.add_argument("--job", required=True)
+    ap.add_argument("--keep", required=True, help="entry ids the cut keeps")
+    ap.add_argument("--prefer", required=True, help="group order for the fill")
+    ap.add_argument("--coursework", required=True)
+    ap.add_argument("--primary", required=True, help="primary tag, for the record")
+    ap.add_argument("--secondary", default="", help="secondary tag, for the record")
+    ap.add_argument("--addressee", default="", help="a real name beats a salutation")
+    args = ap.parse_args()
+
+    import application
+    import cover_letter
+    job = application.Job(args.job)
+    if not os.path.exists(job.jd):
+        raise SystemExit(f"no posting in {job.rel(job.dir)}; fetch it first")
+
+    skills = run([os.path.join(ROOT, "scripts", "select_skills.py"),
+                  "--job", args.job, "--keep", args.keep,
+                  "--prefer", args.prefer]).strip()
+    run([os.path.join(ROOT, "scripts", "cut_resume.py"),
+         "--keep", args.keep, "--skills", skills,
+         "--coursework", args.coursework, "--out", job.resume_tex])
+    run([os.path.join(ROOT, "scripts", "application_questions.py"), "--job", args.job])
+    if not os.path.exists(job.cover_tex):
+        cover_letter.scaffold(job, addressee=args.addressee or None)
+
+    record = job.read_record()
+    record.setdefault("resume", {})
+    record["resume"]["kept"] = [k.strip() for k in args.keep.split(",")]
+    record["resume"]["coursework_selected"] = [c.strip() for c in
+                                               args.coursework.split(",")]
+    record["classification"] = {"primary": args.primary,
+                                "secondary": args.secondary or None}
+    record["resume"]["skills_line"] = skills.split("}", 1)[-1].strip()
+    record["resume"]["cut_sha"] = hashlib.sha256(
+        open(job.resume_tex, "rb").read()).hexdigest()[:12]
+    job.write_record(record)
+
+    run([os.path.join(ROOT, "scripts", "outreach.py"), "--job", args.job])
+    print(f"{job.name}")
+    print(f"    cut sha {record['resume']['cut_sha']}  keep {args.keep}")
+    print(f"    letter  {'scaffolded, prose still to write' if cover_letter.word_count(job.cover_tex) < 60 else 'written'}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

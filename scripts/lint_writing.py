@@ -605,8 +605,21 @@ def check_reframe_vocabulary(root, cfg):
         stems = {_stem(t) for t in vocab}
         lines = read_lines(path)
         allowed, _ = parse_pragmas(lines, path)
+        # A letter is checked between its body markers only. Everything outside them
+        # is furniture the scaffold wrote, and the scaffold's own default salutation,
+        # "Dear Hiring Team", failed this rule: "Hiring" is capitalised, is not line
+        # initial, and appears in no vocabulary source. cover-letter-length already
+        # reads the body only, for the same reason.
+        body_range = None
+        if is_letter:
+            starts = [i for i, l in enumerate(lines, 1) if "%% BODY START" in l]
+            ends = [i for i, l in enumerate(lines, 1) if "%% BODY END" in l]
+            if starts and ends:
+                body_range = (starts[0], ends[0])
         found = []
         for i, line in enumerate(lines, 1):
+            if body_range and not (body_range[0] < i < body_range[1]):
+                continue
             for tok in sorted(_tex_tokens(line)):
                 if tok in vocab or _stem(tok) in stems:
                     continue
@@ -680,25 +693,40 @@ def check_skill_provenance(root, cfg):
                 continue
             payload = re.sub(r"\\\\", ",", m.group(1))
             payload = re.sub(r"\\textbf\{[^}]*\}", ",", payload)
-            for raw in payload.split(","):
-                name = raw.replace("\\&", "&").strip(" .{}\\")
-                if not name or len(name) < 2:
-                    continue
-                key = name.lower()
-                if key not in known:
+            payload = payload.replace("\\&", "&")
+            # Consume known bank names longest first, RECORDING each, then split what
+            # is left over. A bank entry may itself contain commas: "AWS (S3, Lambda,
+            # Rekognition, Bedrock)" is one skill, and splitting on commas first
+            # reported four fragments as four unknown skills. Consuming without
+            # recording was the other half of that mistake: it made every known name
+            # invisible, including the ones with no provenance, which is the case
+            # this rule exists for.
+            rest, seen = payload, []
+            for known_name in sorted(known, key=len, reverse=True):
+                idx = rest.lower().find(known_name)
+                while idx >= 0:
+                    seen.append(known_name)
+                    rest = rest[:idx] + "," + rest[idx + len(known_name):]
+                    idx = rest.lower().find(known_name)
+            for key in seen:
+                if not known[key]:
                     found.append(Finding(
-                        "skill-provenance", path, i, max(line.find(name), 0) + 1,
-                        f'"{name}" is on this resume and is not in the skills bank '
-                        f"in content/portfolio.yaml; a tailored skills line is "
-                        f"selected from the bank and never added to",
-                    ))
-                elif not known[key]:
-                    found.append(Finding(
-                        "skill-provenance", path, i, max(line.find(name), 0) + 1,
-                        f'"{name}" is in the skills bank with an empty used_in, so '
+                        "skill-provenance", path, i,
+                        max(line.lower().find(key), 0) + 1,
+                        f'"{key}" is in the skills bank with an empty used_in, so '
                         f"no entry in the portfolio evidences it and it cannot be "
                         f"sent; point it at an entry or drop it",
                     ))
+            for raw in rest.split(","):
+                name = raw.strip(" .{}\\")
+                if not name or len(name) < 2:
+                    continue
+                found.append(Finding(
+                    "skill-provenance", path, i, max(line.find(name), 0) + 1,
+                    f'"{name}" is on this resume and is not in the skills bank '
+                    f"in content/portfolio.yaml; a tailored skills line is "
+                    f"selected from the bank and never added to",
+                ))
         findings += suppress(found, allowed)
     return findings
 
