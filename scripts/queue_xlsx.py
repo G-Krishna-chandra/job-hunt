@@ -37,7 +37,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 QUEUE = os.path.join(ROOT, "job-content", "_QUEUE.xlsx")
 
-APP_GENERATED = ["Company", "Role", "Cohort", "Fit", "Apply URL",
+APP_GENERATED = ["Company", "Role", "Folder", "Cohort", "Fit", "Apply URL",
                  "Letter accepted by form", "Resume PDF", "Cover letter PDF",
                  "Question sheet", "Outreach draft"]
 APP_STATUS = ["Applied", "Emailed", "LinkedIn sent", "Followed up", "Notes"]
@@ -51,7 +51,7 @@ CON_TICKS = ["Sent", "Replied"]
 
 WIDTHS = {"Company": 26, "Role": 52, "Cohort": 8, "Fit": 6, "Apply URL": 40,
           "Letter accepted by form": 22, "Resume PDF": 30, "Cover letter PDF": 30,
-          "Question sheet": 26, "Outreach draft": 26, "Notes": 46,
+          "Question sheet": 26, "Outreach draft": 26, "Notes": 46, "Folder": 30,
           "Name": 24, "Title": 34, "Email": 34, "Verification": 18,
           "LinkedIn search": 30, "Email draft": 26,
           "Note 1 (person specific)": 60, "Note 2 (company level)": 60}
@@ -121,6 +121,7 @@ def collect(cfg):
         app_rows.append({
             "Company": rec.get("company", ""),
             "Role": rec.get("role", ""),
+            "Folder": job.dir,
             "Cohort": cohort_of(rec),
             "Fit": fit,
             "Apply URL": rec.get("source_url") or "",
@@ -176,12 +177,21 @@ def write_sheet(ws, headers, rows, tick_cols, link_cols, workbook_dir):
     from openpyxl.utils import get_column_letter
     from openpyxl.worksheet.datavalidation import DataValidation
 
-    ws.append(headers)
-    for c in ws[1]:
-        c.font = Font(bold=True)
-        c.alignment = Alignment(vertical="center")
-    for row in rows:
-        ws.append([row.get(h) for h in headers])
+    # Written cell by cell rather than appended, so an existing cell keeps its style.
+    # ws.append() on a loaded sheet would also stack new rows under the old ones.
+    for i, h in enumerate(headers, 1):
+        cell = ws.cell(row=1, column=i)
+        cell.value = h
+        if not cell.font or not cell.font.bold:
+            cell.font = Font(bold=True)
+        cell.alignment = Alignment(vertical="center")
+    for r, row in enumerate(rows, 2):
+        for i, h in enumerate(headers, 1):
+            ws.cell(row=r, column=i).value = row.get(h)
+    # A shrunken sheet must not keep the tail of the longer one it replaces.
+    for r in range(len(rows) + 2, ws.max_row + 1):
+        for i in range(1, len(headers) + 1):
+            ws.cell(row=r, column=i).value = None
 
     for i, h in enumerate(headers, 1):
         ws.column_dimensions[get_column_letter(i)].width = WIDTHS.get(h, 18)
@@ -199,11 +209,14 @@ def write_sheet(ws, headers, rows, tick_cols, link_cols, workbook_dir):
                     # repo moves. Bodies are never pulled into a cell; this links.
                     rel = os.path.relpath(str(target), workbook_dir)
                     cell.hyperlink = rel
-                    cell.value = os.path.basename(str(target))
+                    cell.value = ("open folder" if h == "Folder"
+                                  else os.path.basename(str(target)))
                 cell.font = Font(color="0563C1", underline="single")
 
     # Boolean cells plus a TRUE/FALSE validation. See the module docstring for what
     # openpyxl can and cannot render here.
+    # One validation object per rebuild, and the old ones go, or they accumulate.
+    ws.data_validations.dataValidation = []
     dv = DataValidation(type="list", formula1='"TRUE,FALSE"', allow_blank=True)
     ws.add_data_validation(dv)
     for i, h in enumerate(headers, 1):
@@ -244,6 +257,15 @@ def push_ticks_to_records(app_rows, today=None):
 
 
 def build(path=QUEUE, today=None):
+    """Update the workbook IN PLACE. -> (apps, contacts, carried, records touched)
+
+    the user opens this in Numbers and formats the status columns as checkboxes
+    himself. Writing a fresh workbook every run would throw that formatting away,
+    because format lives on the cell and a new cell has none. So the existing file is
+    loaded and its cells are written through, which leaves every style, number
+    format, and conditional rule where it was. Only a genuinely new row gets a new
+    cell, and only generated columns are written at all.
+    """
     import openpyxl
     import application
     cfg = application.load_config()
@@ -262,15 +284,20 @@ def build(path=QUEUE, today=None):
 
     touched = push_ticks_to_records(app_rows, today=today)
 
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "Applications"
-    write_sheet(ws, APP_GENERATED + APP_STATUS, app_rows, APP_TICKS,
-                {"Apply URL", "Resume PDF", "Cover letter PDF", "Question sheet",
-                 "Outreach draft"}, os.path.dirname(path))
-    ws2 = wb.create_sheet("Contacts")
-    write_sheet(ws2, CON_GENERATED + CON_STATUS, con_rows, CON_TICKS,
-                {"LinkedIn search", "Email draft"}, os.path.dirname(path))
+    fresh = not os.path.exists(path)
+    wb = openpyxl.Workbook() if fresh else openpyxl.load_workbook(path)
+    if fresh:
+        wb.active.title = "Applications"
+        wb.create_sheet("Contacts")
+    for sheet, headers, rows, ticks, links in (
+        ("Applications", APP_GENERATED + APP_STATUS, app_rows, APP_TICKS,
+         {"Apply URL", "Folder", "Resume PDF", "Cover letter PDF",
+          "Question sheet", "Outreach draft"}),
+        ("Contacts", CON_GENERATED + CON_STATUS, con_rows, CON_TICKS,
+         {"LinkedIn search", "Email draft"}),
+    ):
+        ws = wb[sheet] if sheet in wb.sheetnames else wb.create_sheet(sheet)
+        write_sheet(ws, headers, rows, ticks, links, os.path.dirname(path))
     os.makedirs(os.path.dirname(path), exist_ok=True)
     wb.save(path)
     return len(app_rows), len(con_rows), len(prior_apps), touched
