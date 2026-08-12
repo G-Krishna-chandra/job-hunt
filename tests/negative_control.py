@@ -57,6 +57,9 @@ CONTROLS = {
                              # line 2 uses a word found only in the posting beside
                              # it and must pass; line 3 names a framework in neither
                              (["--root", f"{FIX}/cover_letter"], 3)],
+    # line 2 emits a skill with real provenance and must pass; line 3 emits one
+    # whose used_in is empty, which reframe-vocabulary permits and only this catches
+    "skill-provenance":     [(["--root", f"{FIX}/skill_provenance"], 3)],
     "cover-letter-length":  [(["--root", f"{FIX}/cover_letter_length"], 1)],
 }
 

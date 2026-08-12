@@ -1,0 +1,9 @@
+[meta]
+updated = "2026-08-12"
+
+[skills]
+bank = "skills_bank"
+
+[artifacts]
+resume_data_glob = "resumes/*.tex"
+portfolio = "content/portfolio.yaml"

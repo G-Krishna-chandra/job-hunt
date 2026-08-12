@@ -638,6 +638,71 @@ def check_reframe_vocabulary(root, cfg):
     return findings
 
 
+SKILLS_LINE_RE = re.compile(r"\\textbf\{[^}]*?(?:Technologies|Languages)[^}]*?:\s*\\?\}?(.*)$")
+
+
+def check_skill_provenance(root, cfg):
+    """Every skill on a tailored resume traces to an entry that used it.
+
+    This is the anti-stuffing rule and it is the one place this system would
+    otherwise happily lie. The Dynamo posting asks for Kubernetes, Rust, and Golang,
+    none of which is true, and a keyword matcher rewarded for coverage has every
+    incentive to say them.
+
+    reframe-vocabulary cannot do this job. content/portfolio.yaml is one of its
+    vocabulary sources, so anything written into the skills bank is permitted
+    vocabulary by construction, and a padded bank would sail through it. What is
+    checked here is provenance: the emitted name must be in the bank AND its used_in
+    must name at least one entry.
+    """
+    skills_cfg = cfg.get("skills", {})
+    bank_key = skills_cfg.get("bank")
+    if not bank_key:
+        return []
+    portfolio = os.path.join(root, cfg.get("artifacts", {}).get(
+        "portfolio", "content/portfolio.yaml"))
+    if not os.path.exists(portfolio):
+        return []
+    bank = _load_yaml(portfolio).get(bank_key, []) or []
+    known = {}
+    for entry in bank:
+        if isinstance(entry, dict) and entry.get("name"):
+            known[entry["name"].strip().lower()] = entry.get("used_in") or []
+
+    findings = []
+    for path in _resume_data_files(root, cfg):
+        lines = read_lines(path)
+        allowed, _ = parse_pragmas(lines, path)
+        found = []
+        for i, line in enumerate(lines, 1):
+            m = SKILLS_LINE_RE.search(re.sub(r"(?<!\\)%.*$", "", line))
+            if not m:
+                continue
+            payload = re.sub(r"\\\\", ",", m.group(1))
+            payload = re.sub(r"\\textbf\{[^}]*\}", ",", payload)
+            for raw in payload.split(","):
+                name = raw.replace("\\&", "&").strip(" .{}\\")
+                if not name or len(name) < 2:
+                    continue
+                key = name.lower()
+                if key not in known:
+                    found.append(Finding(
+                        "skill-provenance", path, i, max(line.find(name), 0) + 1,
+                        f'"{name}" is on this resume and is not in the skills bank '
+                        f"in content/portfolio.yaml; a tailored skills line is "
+                        f"selected from the bank and never added to",
+                    ))
+                elif not known[key]:
+                    found.append(Finding(
+                        "skill-provenance", path, i, max(line.find(name), 0) + 1,
+                        f'"{name}" is in the skills bank with an empty used_in, so '
+                        f"no entry in the portfolio evidences it and it cannot be "
+                        f"sent; point it at an entry or drop it",
+                    ))
+        findings += suppress(found, allowed)
+    return findings
+
+
 def check_cover_letter_length(root, cfg):
     """A cover letter's body sits inside a word range.
 
@@ -805,6 +870,7 @@ IMPLEMENTED = {
     "pdf-unknown-non-ascii", "resume-one-page", "resume-page-fill",
     "tex-markup-shorthand",
     "stale-citation", "reframe-vocabulary", "cover-letter-length",
+    "skill-provenance",
 }
 
 
@@ -846,7 +912,8 @@ def lint(root, cfg, paths=None):
         wanted = {os.path.abspath(p) for p in paths}
         for check in (check_placeholders, check_not_ready, check_font_floor,
                       check_rule_file_wiring, check_tex_markup_shorthands,
-                      check_reframe_vocabulary, check_cover_letter_length):
+                      check_reframe_vocabulary, check_cover_letter_length,
+                      check_skill_provenance):
             findings += [f for f in check(root, cfg)
                          if os.path.abspath(f.path) in wanted]
         return findings
@@ -861,6 +928,7 @@ def lint(root, cfg, paths=None):
     findings += check_tex_markup_shorthands(root, cfg)
     findings += check_reframe_vocabulary(root, cfg)
     findings += check_cover_letter_length(root, cfg)
+    findings += check_skill_provenance(root, cfg)
     findings += check_citations(root, cfg)
     for pdf in _pipeline_pdfs(root, cfg):
         findings += check_pdf(pdf, cfg)

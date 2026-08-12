@@ -187,6 +187,37 @@ def bullet_diff(master_lines, tailored_lines):
     return out
 
 
+SKILLS_RE = re.compile(r"(\\textbf\{Languages, Technologies)")
+COURSEWORK_RE = re.compile(r"(\\textbf\{Relevant Coursework: \})(.*)$")
+
+
+def substitute(lines, skills=None, coursework=None):
+    """Replace the Technologies payload and the coursework list.
+
+    The ONE bounded exception to never editing wording. Both lines may be SELECTED
+    FROM and REORDERED and may never gain an item, which is enforced upstream by
+    scripts/select_skills.py reading a bank whose entries carry provenance, and
+    downstream by skill-provenance on the rendered file. Every other kind of
+    tailoring cuts whole entries.
+
+    The coursework line is not inside an entry block, so a cut cannot reach it at
+    all; that is why it is handled here rather than by choosing ids.
+    """
+    out = []
+    for line in lines:
+        if skills and SKILLS_RE.search(line):
+            indent = line[: len(line) - len(line.lstrip())]
+            out.append(indent + skills)
+            continue
+        if coursework:
+            m = COURSEWORK_RE.search(line)
+            if m:
+                out.append(line[: m.start(2)] + coursework)
+                continue
+        out.append(line)
+    return out
+
+
 def cut(lines, keep):
     blocks, sections = parse(lines)
     unknown = set(keep) - set(blocks)
@@ -234,6 +265,11 @@ def main():
                     help="greedy: add ranked entries while it still fits one page")
     ap.add_argument("--rank", help="relevance order for --fit, comma separated")
     ap.add_argument("--diff", help="word level diff of a tailored .tex against the master")
+    ap.add_argument("--skills",
+                    help="replacement Technologies payload from select_skills.py; "
+                         "selection and reordering only, never an addition")
+    ap.add_argument("--coursework",
+                    help="replacement coursework list, comma separated")
     ap.add_argument("--verify-each", action="store_true",
                     help="delete each block in turn and check the result is balanced")
     args = ap.parse_args()
@@ -314,6 +350,8 @@ def main():
         print(f"pinned by section, added back: {sorted(forced)}")
         keep |= forced
     out = cut(lines, keep)
+    if args.skills or args.coursework:
+        out = substitute(out, skills=args.skills, coursework=args.coursework)
     if not balanced(out):
         raise SystemExit("cut produced an unbalanced document, refusing to write")
     dropped = sorted(set(blocks) - keep)

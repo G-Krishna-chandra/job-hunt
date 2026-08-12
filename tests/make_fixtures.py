@@ -175,6 +175,33 @@ def main():
         "%% END ENTRY: rite\n"
     ))
 
+    # --- skill-provenance: a skill the portfolio does not evidence --------------
+    # Line 2 emits a skill whose used_in names a real entry and must pass. Line 3
+    # emits one whose used_in is empty, which is the anti-stuffing case: it is IN
+    # the bank, so reframe-vocabulary permits it, and only provenance catches it.
+    write("skill_provenance/writing-rules.toml", (
+        "[meta]\n"
+        'updated = "2026-08-12"\n'
+        "\n"
+        "[skills]\n"
+        'bank = "skills_bank"\n'
+        "\n"
+        "[artifacts]\n"
+        'resume_data_glob = "resumes/*.tex"\n'
+        'portfolio = "content/portfolio.yaml"\n'
+    ))
+    write("skill_provenance/content/portfolio.yaml", (
+        "skills_bank:\n"
+        '  - { name: "Metal", used_in: [mlcompiler] }\n'
+        '  - { name: "Kubernetes", used_in: [] }\n'
+    ))
+    write("skill_provenance/resumes/tailored.tex", (
+        "%% ENTRY: technologies\n"
+        "\\textbf{Languages, Technologies \\& Frameworks:} Metal\n"
+        "\\textbf{Languages, Technologies \\& Frameworks:} Kubernetes\n"
+        "%% END ENTRY: technologies\n"
+    ))
+
     # --- path safety: a job name carrying every character that breaks a shell --
     # Not a mini repo for the linter. tests/path_control.py drives the real cutter,
     # the real renderer, and the real gate against this name. A comma, an
