@@ -62,114 +62,118 @@ def fit_score(record):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
     ap.add_argument("--out", default="job-content/_send-queue.md")
+    ap.add_argument("--daily", type=int, help="override the LinkedIn daily batch")
     args = ap.parse_args()
 
     import application
     cfg = application.load_config()
     limits = cfg.get("outreach", {})
-    daily = limits.get("linkedin_daily_invites", 20)
+    daily = args.daily or limits.get("linkedin_daily_invites", 20)
     weekly = limits.get("linkedin_weekly_invites", 100)
 
     rows = []
     for job in application.all_jobs():
         r = job.read_record()
-        if not r or r.get("gate", {}).get("result") != "passed":
+        if not r or r.get("status") == "closed":
+            continue
+        if r.get("gate", {}).get("result") != "passed":
             continue
         score, why = fit_score(r)
-        rows.append((score, why, job, r))
-    rows.sort(key=lambda t: -t[0])
+        a = (r.get("outreach") or {}).get("assigned_contact") or {}
+        rows.append({"score": score, "why": why, "job": job, "rec": r, "a": a})
+    rows.sort(key=lambda t: (-t["score"], t["rec"].get("company", "")))
 
-    leads = [t for t in rows if t[3].get("outreach", {}).get("is_lead_for_company")]
-    covered = [t for t in rows if not t[3].get("outreach", {}).get("is_lead_for_company")]
+    email_rows = [t for t in rows if t["a"].get("channel") == "email"]
+    li_rows = [t for t in rows if t["a"].get("channel") == "linkedin"]
 
     out = []
     add = out.append
     add("# Send queue")
     add("")
-    add(f"{len(rows)} gated application(s). {len(leads)} carry an outreach approach; "
-        f"{len(covered)} are covered by another application at the same company.")
+    add(f"{len(rows)} gated application(s), each with ONE person assigned. Nobody "
+        f"receives more than one approach from you, whatever they are assigned to.")
     add("")
-    add("Nothing here is sent by the loop. the user sends, one to one, and runs "
-        "`scripts/application.py --sent \"<folder>\"` afterwards, which stamps "
-        "`sent_at` and sets the follow-up date that `followup-window` enforces.")
+    add("Nothing here is sent by the loop. After you send, run "
+        "`scripts/application.py --sent \"<folder>\"`, which stamps `sent_at` and "
+        "sets the follow-up date `followup-window` enforces.")
     add("")
-    add("## Track 1: LinkedIn")
+    add("## Today, email first")
     add("")
-    add(f"Batches of {daily} a day, about {weekly} a week. Those are rules of thumb "
-        f"from public reporting, not published limits. Best fit first, because "
-        f"acceptance below roughly 30 percent throttles the account: a weak target "
-        f"costs future capacity rather than being free.")
-    add("")
-    add("Use note 1 when the search surfaces someone whose work is nameable. Use "
-        "note 2 only when it does not. A forced compliment underperforms no note.")
-    add("")
-    add("| # | Company | Role | Fit | Search URL |")
-    add("|---|---|---|---|---|")
-    for i, (score, _why, job, r) in enumerate(leads, 1):
-        url = r.get("outreach", {}).get("linkedin_search_url", "")
-        add(f"| {i} | {r.get('company')} | {r.get('role', '')[:44]} | {score} | "
-            f"[search]({url}) |")
-    add("")
-    add("## Track 2: email")
-    add("")
-    add("Tuesday to Thursday morning Pacific, from the user's own address, one to one. "
-        "Confirmed addresses first; a pattern guess waits for verification or is "
-        "dropped. HUNTER_API_KEY is not set, so nothing pattern derived is verified.")
-    add("")
-    confirmed = [t for t in leads if any(
-        c.get("verification") in ("confirmed", "hunter verified")
-        for c in t[3].get("outreach", {}).get("targets", []))]
-    guesses = [t for t in leads if t not in confirmed]
-    add(f"### Batch 1, confirmed addresses ({len(confirmed)})")
-    add("")
-    for score, _why, job, r in confirmed:
-        targets = r.get("outreach", {}).get("targets", [])
-        names = ", ".join(f"{c['name']} <{c['email']}>" for c in targets[:3])
-        add(f"- **{r.get('company')}**, fit {score}. {names}")
-        add(f"  Draft: `{job.rel(job.outreach)}`")
-    add("")
-    add(f"### Held, unverified guesses ({len(guesses)})")
-    add("")
-    if guesses:
-        add("Not send-ready. Each is a hypothesis about the company's address format. "
-            "Verify by hand or drop.")
-        for score, _why, job, r in guesses:
-            targets = r.get("outreach", {}).get("targets", [])
-            add(f"- **{r.get('company')}**, fit {score}. "
-                f"{targets[0]['email'] if targets else 'none found'} "
-                f"({targets[0]['source'] if targets else ''})")
+    if email_rows:
+        add(f"{len(email_rows)} application(s) have a confirmed corporate address. "
+            f"Send these first, before any LinkedIn request: an email lands in a "
+            f"place the reader controls, and it costs none of the weekly invite "
+            f"budget.")
+        add("")
+        add("| # | Person | Email | Company | Role | Fit | Draft |")
+        add("|---|---|---|---|---|---|---|")
+        for i, t in enumerate(email_rows, 1):
+            a = t["a"]
+            add(f"| {i} | {a.get('who')} | {a.get('email')} | "
+                f"{t['rec'].get('company')} | {t['rec'].get('role','')[:40]} | "
+                f"{t['score']} | `{t['job'].rel(t['job'].outreach)}` |")
+        add("")
     else:
-        add("None.")
+        add("No confirmed address is assigned. Start with LinkedIn.")
+        add("")
+
+    add(f"## Today, LinkedIn batch, {daily} max")
     add("")
-    add("## Track 3: InMail, spend sparingly")
+    add(f"Best fit first. About {weekly} invitations a week and {daily} a day are the "
+        f"working ceilings, from public reporting rather than published limits. "
+        f"Acceptance under roughly 30 percent throttles the account, so a weak target "
+        f"costs future capacity.")
     add("")
-    add("Premium carries a small monthly allowance. They reach someone with no "
-        "connection request and allow far more than 300 characters, which is worth "
-        "spending only where the fit is highest AND the target is senior enough that "
-        "a connection request may not land.")
+    add("| # | Person | Kind | ID | Company | Role | Fit | Note to use |")
+    add("|---|---|---|---|---|---|---|---|")
+    for i, t in enumerate(li_rows[:daily], 1):
+        a = t["a"]
+        ident = a.get("identification", "?")
+        note = ("recruiter note" if a.get("kind") == "recruiter" else "note 1")
+        flag = " CONFIRM FIRST" if ident == "weak" else ""
+        add(f"| {i} | {a.get('who')} | {a.get('kind')} | {ident}{flag} | "
+            f"{t['rec'].get('company')} | {t['rec'].get('role','')[:34]} | "
+            f"{t['score']} | {note} |")
     add("")
-    top = [t for t in leads if t[0] >= 6][:3]
+    if len(li_rows) > daily:
+        add(f"{len(li_rows) - daily} more wait for tomorrow.")
+        add("")
+    weak = [t for t in li_rows[:daily] if t["a"].get("identification") == "weak"]
+    if weak:
+        add("### Confirm these before sending")
+        add("")
+        for t in weak:
+            a = t["a"]
+            add(f"- **{a.get('who')}** at {t['rec'].get('company')}: "
+                f"{a.get('weak_reason', 'weak identification')} "
+                f"Open {a.get('url','the profile')} and check they still list the "
+                f"company.")
+        add("")
+
+    add("## InMail, spend sparingly")
+    add("")
+    top = [t for t in rows if t["score"] >= 7][:3]
     if top:
-        for score, why, job, r in top:
-            add(f"- **{r.get('company')}, {r.get('role','')[:48]}** (fit {score}: {why})")
-            add(f"  Worth an InMail because the resume and the posting overlap on the "
-                f"specific system, not on the job family.")
+        for t in top:
+            add(f"- **{t['rec'].get('company')}, {t['rec'].get('role','')[:44]}** "
+                f"(fit {t['score']}: {t['why']})")
+        add("")
+        add("Premium carries a small monthly allowance. Spend one only where a "
+            "connection request may not land and the fit is highest.")
     else:
-        add("- None in the queue yet clears the bar. Spend none.")
+        add("- Nothing clears the bar. Spend none.")
     add("")
-    add("## Covered by another application")
+    add("## Follow-up")
     add("")
-    add("One approach per company. These carry no separate outreach.")
-    add("")
-    for _score, _why, job, r in covered:
-        add(f"- {job.name}  ->  covered by `{r.get('outreach', {}).get('covered_by', '?')}`")
+    add("One per contact, 5 to 7 days after sending, then stop. `make due` lists what "
+        "is owed today.")
     add("")
 
     path = os.path.join(ROOT, args.out)
     with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join(out) + "\n")
-    print(f"wrote {os.path.relpath(path, ROOT)}: {len(leads)} approach(es), "
-          f"{len(covered)} covered")
+    print(f"wrote {os.path.relpath(path, ROOT)}: {len(email_rows)} email, "
+          f"{len(li_rows)} linkedin")
     return 0
 
 

@@ -152,6 +152,39 @@ def email_draft(company, role, contact, hook):
     )
 
 
+def recruiter_note(company, role, person, hook, cap=300):
+    """The light touch. A recruiter needs to know an application exists and roughly
+    what the person does, and nothing else fits in 300 characters anyway."""
+    first = (person.get("who") or person.get("name") or "there").split()[0]
+    title = plain_title(role)
+    text = (f"Hi {first}, I applied for the {title} internship at {company} this "
+            f"week. {hook['note']} If it helps to have the detail in one place I am "
+            f"happy to send it over.")
+    return text[:cap] if len(text) <= cap else (
+        f"Hi {first}, I applied for the {title} internship at {company} this week. "
+        f"{hook['note']}")[:cap]
+
+
+def recruiter_email(company, role, person, hook):
+    """Short, no artifact dump. A recruiter is not the audience for a benchmark."""
+    first = (person.get("who") or person.get("name") or "there").split()[0]
+    return (
+        f"Subject: Applied for {role[:56]}\n"
+        f"\n"
+        f"Hi {first},\n"
+        f"\n"
+        f"I applied for the {role} position at {company} this week and wanted to "
+        f"flag it in case that helps it get looked at.\n"
+        f"\n"
+        f"The short version of what I do: {hook['note']}\n"
+        f"\n"
+        f"Happy to send anything that would be useful. Thanks for your time.\n"
+        f"\n"
+        f"Your Full Name\n"
+        f"you@example.edu\n"
+    )
+
+
 def notes(company, role, hook, person=None, cap=300):
     """Both LinkedIn notes, each built to FIT the cap rather than sliced to it.
 
@@ -250,14 +283,44 @@ def render(job, record):
     confirmed = [t for t in targets if t.get("verification") in CONFIRMED]
     guesses = [t for t in targets if t not in confirmed]
     url, paste = linkedin_links(company, role)
-    lead_profile = next((p for p in profiles if not p.get("email_match")), None) \
-        or (profiles[0] if profiles else None)
+    assigned = (record.get("outreach") or {}).get("assigned_contact")
+    roster = (record.get("outreach") or {}).get("company_roster") or []
+    lead_profile = None
+    if assigned and assigned.get("channel") == "linkedin":
+        lead_profile = {"name": assigned["who"], "headline": assigned.get("headline")}
     v1, v2 = notes(company, role, hook, person=lead_profile)
 
     out = []
     add = out.append
     add(f"# Outreach: {company} ({role})")
     add("")
+    if assigned:
+        who = assigned.get("who")
+        kind = assigned.get("kind", "engineer")
+        chan = assigned.get("channel")
+        add(f"## Your contact for THIS application: {who}")
+        add("")
+        add(f"**{kind}**, reach on **{chan}**. One person receives one approach from "
+            f"you, however many roles you applied to at {company}.")
+        if assigned.get("url"):
+            add(f"Profile: {assigned['url']}")
+        if assigned.get("identification") == "weak":
+            add("")
+            add(f"**Identification is WEAK.** {assigned.get('weak_reason', '')} "
+                f"Open the profile and confirm this is the right person and that they "
+                f"still list {company} before sending.")
+        add("")
+        if len(roster) > 1:
+            add(f"Others at {company}, already spoken for:")
+            add("")
+            add("| Person | Kind | Channel | Assigned to |")
+            add("|---|---|---|---|")
+            for r in roster:
+                if r["who"] == who:
+                    continue
+                add(f"| {r['who']} | {r['kind']} | {r['channel']} | "
+                    f"{r.get('assigned_to') or 'unassigned'} |")
+            add("")
     add("**Send order:** apply first, then send. An email that arrives before the "
         "application asks the reader to do the work of finding you.")
     add("**Send:** Tue-Thu morning Pacific, one to one from the user's own address. "
@@ -287,7 +350,11 @@ def render(job, record):
                     f"{company} before sending.*")
             add("")
             add("```")
-            add(email_draft(company, role, t, hook).rstrip())
+            body = (recruiter_email(company, role, t, hook)
+                    if (assigned and assigned.get("kind") == "recruiter"
+                        and assigned.get("who") == t.get("name"))
+                    else email_draft(company, role, t, hook))
+            add(body.rstrip())
             add("```")
             add("")
     if guesses:
@@ -345,7 +412,19 @@ def render(job, record):
     # Guidance sits ABOVE each heading, never under it. char-cap measures the whole
     # block beneath a heading that declares a cap, so a sentence of advice under one
     # counts against the note's 300 characters and fails a note that is inside it.
-    if lead_profile:
+    if assigned and assigned.get("kind") == "recruiter":
+        add(f"{assigned['who']} is a {assigned.get('headline','recruiter')}, so the "
+            f"note below is the light touch the playbook prescribes: the application "
+            f"exists, here is roughly what I work on, nothing else. Do not send the "
+            f"engineer email to a recruiter.")
+        add("")
+        rn = recruiter_note(company, role, assigned, hook)
+        add(f"### LinkedIn note, recruiter ({len(rn)} of 300 char cap)")
+        add("")
+        add(rn)
+        add("")
+        add("Note 2 below is the fallback if the assignment does not work out.")
+    elif lead_profile:
         add(f"Note 1 is written for {lead_profile['name']}, using what their profile "
             f"showed. For anyone else in the table, swap the name and the detail.")
     else:

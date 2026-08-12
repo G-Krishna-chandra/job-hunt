@@ -62,6 +62,15 @@ GITHUB_ORGS = {
 }
 
 
+def load_profiles():
+    import yaml
+    path = os.path.join(ROOT, "content", "linkedin-profiles.yaml")
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        return yaml.safe_load(f) or {}
+
+
 def slug(company):
     return re.sub(r"[^a-z0-9]+", "-", company.lower()).strip("-")
 
@@ -102,6 +111,14 @@ def github_contacts(org, limit=3):
         # A corporate address is worth far more than a personal one: it proves the
         # person works there now, and it is the address they read at work.
         corporate = corporate_domain in email.split("@")[-1].lower()
+        # A personal address with a handle for a name is a weaker cold target than a
+        # corporate one on the same repo, and it was dropped once by hand already.
+        # Dropping it here stops it coming back on the next rebuild.
+        # An open-source repo takes commits from outside the company. One contributor
+        # committed to bytedance/monoio and does not work at ByteDance,
+        # so a non-corporate address proves contribution rather than employment.
+        if not corporate:
+            continue
         # find_emails prints "Real Name (handle)". A commit author's name can hold
         # anything, including emoji and non-Latin scripts, and an outreach draft is a
         # linted source artifact. Mangling a person's name to satisfy a checker is the
@@ -149,26 +166,110 @@ HOOKS = {
 }
 
 
+RECRUITER_WORDS = ("recruit", "talent", "program manager", "university relations",
+                   "campus", "people ops", "sourcer")
+
+
+def classify_kind(profile):
+    """engineer or recruiter, from the headline. Declared kind wins when present.
+
+    A recruiter gets the light touch the playbook prescribes. Sending an
+    artifact-led engineer email to an Intern Program Manager is the wrong register
+    for the reader and buries the one thing she needs, which is that an application
+    exists.
+    """
+    if profile.get("kind"):
+        return profile["kind"]
+    text = (profile.get("headline") or "").lower()
+    return "recruiter" if any(w in text for w in RECRUITER_WORDS) else "engineer"
+
+
+def assign_contacts(company, entries, profiles, emails):
+    """One person per application, nobody approached twice. -> {folder: assignment}
+
+    A company with five applications gets five different people rather than one
+    person five times, and the mix is deliberate: engineers first for the
+    highest-fit roles, recruiters and university relations for the rest, so a single
+    company sees one coherent set of approaches instead of five identical ones.
+
+    The hard rule is the second one. Nobody receives more than one approach no matter
+    how many roles were applied to there, so a person assigned to a folder is spent.
+    """
+    pool = []
+    for e in emails:
+        if e.get("verification") != "confirmed":
+            continue          # a format hypothesis is not a person to assign
+        pool.append({"who": e.get("name"), "channel": "email", "email": e.get("email"),
+                     "kind": "engineer", "identification": "strong",
+                     "source": e.get("source"), "why": e.get("why"),
+                     "url": e.get("linkedin_url")})
+    for pr in profiles:
+        if any(p["who"] == pr["name"] for p in pool):
+            continue
+        pool.append({"who": pr["name"], "channel": "linkedin", "email": None,
+                     "kind": classify_kind(pr),
+                     "identification": pr.get("identification", "weak"),
+                     "weak_reason": pr.get("weak_reason"),
+                     "headline": pr.get("headline"), "url": pr.get("url")})
+    # Interleaved, not engineers-then-recruiters. Exhausting the engineers first gave
+    # one company seven engineer approaches and left both its recruiters unused; a
+    # company that sees a mix of channels reads as a person applying rather than as a
+    # script working through a list. Engineers still lead, and inside each kind a
+    # strong identification outranks a weak one.
+    eng = sorted([p for p in pool if p["kind"] == "engineer"],
+                 key=lambda p: p.get("identification") != "strong")
+    rec = sorted([p for p in pool if p["kind"] != "engineer"],
+                 key=lambda p: p.get("identification") != "strong")
+    mixed, e, r = [], 0, 0
+    while e < len(eng) or r < len(rec):
+        for _ in range(2):                     # two engineers, then one recruiter
+            if e < len(eng):
+                mixed.append(eng[e]); e += 1
+        if r < len(rec):
+            mixed.append(rec[r]); r += 1
+    pool = mixed
+    out = {}
+    for i, (_row, job) in enumerate(entries):
+        out[job.name] = pool[i] if i < len(pool) else None
+    short = len(entries) - len(pool)
+    if short > 0:
+        print(f"      {short} application(s) at {company} have no contact left: the "
+              f"pool holds {len(pool)} and nobody is approached twice")
+    return out, pool
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
-    ap.add_argument("--cohort", type=int, required=True)
+    ap.add_argument("--cohort", type=int,
+                    help="one cohort only; omit for --all")
+    ap.add_argument("--all", action="store_true",
+                    help="every application at every company, in one pass. Assignment "
+                         "has to be global: run per cohort and the second run "
+                         "reassigns people the first already spent, because it cannot "
+                         "see the folders outside its own cohort.")
     ap.add_argument("--cache")
     ap.add_argument("--window", type=int, default=5)
     args = ap.parse_args()
 
     import application
     import batch
-    listings = batch.fetch_listings(cache=args.cache)
-    kept, _ = batch.filter_rows(listings, window_days=args.window)
-    rows = [r for r in kept if int(batch.age_days(r)) == args.cohort]
-
-    # Group by company: one approach per company per cohort.
     by_company = {}
-    for row in rows:
-        job = application.Job.for_posting(row["company_name"], row["title"])
-        if not os.path.exists(job.record):
-            continue                                  # dropped or not fetched
-        by_company.setdefault(row["company_name"], []).append((row, job))
+    if args.all:
+        for job in application.all_jobs():
+            rec = job.read_record()
+            if not rec or rec.get("status") == "closed":
+                continue
+            row = {"company_name": rec.get("company"), "title": rec.get("role")}
+            by_company.setdefault(rec.get("company"), []).append((row, job))
+    else:
+        listings = batch.fetch_listings(cache=args.cache)
+        kept, _ = batch.filter_rows(listings, window_days=args.window)
+        rows = [r for r in kept if int(batch.age_days(r)) == args.cohort]
+        for row in rows:
+            job = application.Job.for_posting(row["company_name"], row["title"])
+            if not os.path.exists(job.record):
+                continue                              # dropped or not fetched
+            by_company.setdefault(row["company_name"], []).append((row, job))
     if not by_company:
         print(f"cohort {args.cohort}d: no generated folders to build outreach for")
         return 0
@@ -182,11 +283,28 @@ def main():
         lead_row, lead_job = entries[0]
         record = lead_job.read_record()
         primary = (record.get("classification") or {}).get("primary", "systems")
-        contacts = github_contacts(GITHUB_ORGS.get(company))
+        # Reuse contacts already on a record before asking GitHub again. A repo's
+        # recent commit list changes between runs, so re-fetching every time swaps
+        # the people out from under an assignment that was already made.
+        contacts = []
+        for _r, j in entries:
+            existing = (j.read_record().get("outreach") or {}).get("targets") or []
+            for c in existing:
+                if c.get("verification") == "confirmed" and not any(
+                        x.get("email") == c.get("email") for x in contacts):
+                    contacts.append(c)
+        if not contacts:
+            contacts = github_contacts(GITHUB_ORGS.get(company))
         if not contacts:
             contacts = [pattern_contact(company)]
         for c in contacts:
-            c.setdefault("why", f"engineer on or near the {lead_row['title'][:40]} team")
+            src = c.get("source", "")
+            if "github commit author" in src:
+                c.setdefault("why", f"commits on {src.split(',')[-1].strip()}")
+            else:
+                c.setdefault("why", "no public repository to read commit authors from")
+        profiles = load_profiles().get(company, []) or []
+        assignments, pool = assign_contacts(company, entries, profiles, contacts)
         v1, v2 = notes(company, lead_row["title"][:48],
                        HOOKS.get(primary, HOOKS["systems"]))
 
@@ -203,12 +321,21 @@ def main():
         subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "outreach.py"),
                         "--job", lead_job.name], capture_output=True, cwd=ROOT)
 
-        for _r, other in entries[1:]:
+        # Every folder records who it was assigned and who else at this company is
+        # already spoken for, so the split is visible from any one of them.
+        roster = [{"who": p["who"], "channel": p["channel"], "kind": p["kind"],
+                   "assigned_to": next((f for f, a in assignments.items()
+                                        if a and a["who"] == p["who"]), None)}
+                  for p in pool]
+        for _r, other in entries:
             rec = other.read_record()
             rec.setdefault("outreach", {})
-            rec["outreach"]["targets"] = []
-            rec["outreach"]["is_lead_for_company"] = False
-            rec["outreach"]["covered_by"] = lead_job.name
+            rec["outreach"]["assigned_contact"] = assignments.get(other.name)
+            rec["outreach"]["company_roster"] = roster
+            if other.name != lead_job.name:
+                rec["outreach"]["targets"] = []
+                rec["outreach"]["is_lead_for_company"] = False
+                rec["outreach"]["covered_by"] = lead_job.name
             other.write_record(rec)
             subprocess.run([sys.executable,
                             os.path.join(ROOT, "scripts", "outreach.py"),
