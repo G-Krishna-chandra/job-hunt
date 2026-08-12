@@ -308,6 +308,14 @@ pattern = "job-content/_batch-*.md"
 kind = "which postings passed the filters and, for each exclusion, why"
 scope = "source"
 
+# The workbook is a BINARY artifact and is not linted: a zip of XML has no prose for
+# the writing rules to check, and the cells that hold prose hold it by reference,
+# because the letters and drafts stay in files that ARE linted.
+[[artifacts.registry]]
+pattern = "job-content/_QUEUE.xlsx"
+kind = "the work queue the user ticks; status columns survive a rebuild"
+scope = "binary"
+
 [[artifacts.registry]]
 pattern = "job-content/_send-queue.md"
 kind = "paced send order across the LinkedIn and email tracks"

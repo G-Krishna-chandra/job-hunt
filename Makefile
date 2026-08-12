@@ -21,6 +21,9 @@ controls:             ## every rule demonstrated capable of failing, printed fir
 paths:                ## the whole loop against a job name built to break quoting
 	$(PY) tests/path_control.py
 
+queue-control:        ## prove a tick in the workbook survives a rebuild
+	$(PY) tests/queue_control.py
+
 characterize:         ## re-measure what pdflatex does to text
 	$(PY) tests/characterize_tex.py
 
@@ -36,3 +39,6 @@ due:                  ## applications whose follow-up is due today
 gate:                 ## gate one job folder: make gate JOB='NVIDIA - ...'
 	$(PY) scripts/apply_gate.py --snapshot
 	$(PY) scripts/apply_gate.py --run --job "$(JOB)"
+
+queue:                ## rebuild job-content/_QUEUE.xlsx, preserving your ticks
+	$(PY) scripts/queue_xlsx.py

@@ -31,3 +31,7 @@ tests/fixtures/pdf/*.log
 
 # --fit scratch renders
 .fit-work/
+
+# The work queue is a binary artifact that the user edits by hand. It is regenerated
+# by `make queue`, which preserves his ticks, so it is not tracked.
+job-content/_QUEUE.xlsx
