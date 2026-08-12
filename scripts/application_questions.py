@@ -201,9 +201,18 @@ def render(job, record, board, questions, error):
             req = "required" if q["required"] else "optional"
             add(f"### {i}. {q['label']}")
             add("")
-            add(f"*{q['type']}, {req}*"
-                + (f", options: {', '.join(o for o in q['options'] if o)}"
-                   if q["options"] else ""))
+            opts = [o for o in q["options"] if o]
+            # A country or state dropdown carries hundreds of options and is not
+            # something to draft against. Long lists are counted rather than
+            # reproduced, which also keeps the employer's own accented option strings
+            # out of a file that is otherwise the user's prose and is linted as such.
+            if not opts:
+                shown = ""
+            elif len(opts) > 12:
+                shown = f", {len(opts)} options in the form, pick one there"
+            else:
+                shown = f", options: {', '.join(opts)}"
+            add(f"*{q['type']}, {req}*{shown}")
             add("")
             answer, source = draft(q["label"], portfolio, record)
             if answer:

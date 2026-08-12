@@ -38,11 +38,26 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 MIN_JD_WORDS = 250
 
 
-def fetch_jd(url, timeout=90):
-    """-> (text, error). Never returns a guess."""
-    proc = subprocess.run(
-        [sys.executable, os.path.join(ROOT, "scripts", "fetch_jd.py"), url],
-        capture_output=True, text=True, timeout=timeout)
+def fetch_jd(url, timeout=90, retries=3):
+    """-> (text, error). Never returns a guess.
+
+    Retried with backoff, because a 503 is not the same failure as an unsupported
+    board: lifeattiktok.com answered 503 on three rows while jobs.bytedance.com, the
+    same infrastructure, answered fine. A transient block that is recorded as
+    unfetchable costs the application.
+    """
+    import time
+    proc = None
+    for attempt in range(retries):
+        proc = subprocess.run(
+            [sys.executable, os.path.join(ROOT, "scripts", "fetch_jd.py"), url],
+            capture_output=True, text=True, timeout=timeout)
+        blob = proc.stdout + proc.stderr
+        transient = any(c in blob for c in ("503", "429", "502", "504",
+                                            "timed out", "Temporary failure"))
+        if proc.returncode == 0 or not transient or attempt == retries - 1:
+            break
+        time.sleep(4 * (2 ** attempt))          # 4s, 8s
     if proc.returncode != 0:
         return None, (proc.stderr.strip().splitlines() or ["fetch_jd failed"])[-1][:200]
     text = proc.stdout
@@ -101,6 +116,19 @@ def main():
             results.append((row, "ineligible", drop))
             print(f"  INELIGIBLE    {job.name[:64]}\n      {drop}")
             continue
+        # A later cohort can carry the same company and title as an earlier one:
+        # boards repost. Same folder means same application, so the second sighting
+        # is recorded on the existing record rather than overwriting it.
+        if os.path.exists(job.record):
+            existing = job.read_record()
+            if existing.get("source_url") and existing["source_url"] != row["url"]:
+                existing.setdefault("duplicate_postings", []).append(
+                    {"url": row["url"], "age_days": int(batch.age_days(row))})
+                job.write_record(existing)
+                results.append((row, "duplicate", "same company and title as an "
+                                "application already generated; recorded as a repost"))
+                print(f"  DUPLICATE     {job.name[:64]}")
+                continue
         job.ensure()
         with open(job.jd, "w", encoding="utf-8") as f:
             f.write(text)
@@ -118,7 +146,7 @@ def main():
         print(f"  ok            {job.name[:64]}  ({len(text.split())} words)")
 
     print()
-    for state in ("fetched", "ineligible", "fetch failed"):
+    for state in ("fetched", "duplicate", "ineligible", "fetch failed"):
         n = sum(1 for _r, s, _d in results if s == state)
         print(f"  {state:<14} {n}")
     out = os.path.join(ROOT, "job-content",
