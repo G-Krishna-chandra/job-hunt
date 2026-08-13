@@ -262,6 +262,15 @@ and a paste box, and submitting runs paste_jd, generate and apply_gate as backgr
 steps the row polls. THE SERVER NEVER SENDS: it generates and stages, and the user
 sends by hand.
 
+THE GATE WILL REFUSE A FRESH FOLDER, and that is correct: the cover letter is a
+scaffold until somebody writes it. The row that is refused carries the five paragraph
+briefs and a box per paragraph; submitting runs the linter on the file and re-gates
+on the same scripts, so a banned word or a vocabulary superset comes back into the
+box where the sentence still is rather than as a refusal after a render. Nothing
+writes the prose: that is the judgment the loop exists to support. Where the board
+SAYS the form takes no letter, none is scaffolded at all and the folder gates without
+one.
+
 Two writers now exist, a batch script and the server, so every record change goes
 through `Job.update_record`, which holds an exclusive flock across read, mutate and
 write. A single-writer convention was rejected: a convention cannot be demonstrated

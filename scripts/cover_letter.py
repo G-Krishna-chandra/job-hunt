@@ -155,3 +155,42 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+# The five paragraph briefs, in one place, so the queue page can show the same
+# guidance the scaffold carries instead of a second copy that drifts from it.
+PARAGRAPH_BRIEFS = [
+    "The role, and the specific thing about THIS team that connects to real work "
+    "already done. Vague admiration is the tell of a template.",
+    "The single most relevant entry, with its metric AND the conditions it was "
+    "measured under. Do not restate the resume; the reader just read it.",
+    "The second most relevant entry, chosen to cover posting requirements the "
+    "first did not.",
+    "The gap, if the posting asks for something not held. Name it once, name the "
+    "adjacent evidence, do not claim it and do not apologise. Leave this one empty "
+    "only if there is no gap, never because it is uncomfortable.",
+    "Close: one low ask, plus the proof link.",
+]
+
+
+def write_body(job, paragraphs):
+    """Put written paragraphs into the letter's body. -> the path.
+
+    The furniture is untouched. Only the span between the body markers moves, which
+    is the same span cover-letter-length measures, so what is counted is what was
+    written rather than the header and the date.
+    """
+    import re
+    path = job.cover_tex
+    if not os.path.exists(path):
+        scaffold(job)
+    text = open(path, encoding="utf-8").read()
+    body = BODY_START + "\n" + "\n\n    \\vspace{0.2 cm}\n\n".join(
+        "    \\begin{onecolentry}\n        " + p.strip().replace("\n", "\n        ")
+        + "\n    \\end{onecolentry}"
+        for p in paragraphs if p and p.strip()) + "\n" + BODY_END
+    text = re.sub(re.escape(BODY_START) + r".*?" + re.escape(BODY_END),
+                  lambda _m: body, text, flags=re.S)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    return path

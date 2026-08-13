@@ -29,6 +29,33 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 
+# A letter that is long enough, on-vocabulary, and honest about a gap. Used to prove
+# the page can finish a folder; the prose is the user's job, not the server's.
+FULL_LETTER = (
+    "I am applying for the Backend Engineer Intern position. The part of the posting "
+    "I want to answer is building APIs, backend services and databases, because that "
+    "is what I have shipped most recently and what I would want to spend a summer on.",
+    "In a 4-person team I shipped an API gateway on FastAPI and Redis. A single key "
+    "authenticates every call across the tools behind it, per-key rate limiting sits "
+    "in the same layer, and usage logging is asynchronous, so a response returns "
+    "before the event is batched into PostgreSQL. The project turned an abandoned "
+    "repository into a callable API by detecting its language, generating a "
+    "Dockerfile, and containerizing the seller's unmodified code behind that gateway.",
+    "At Rite Software I built a system that reads ERP requirement matrices and "
+    "process flow diagrams and turns them into 1,778 addressable units of work and "
+    "813 open action items, each one traced back to the source row it came from, and "
+    "the 40 distinct roles the work requires. Keeping that trace intact was harder "
+    "than the parsing.",
+    "One thing I should be straightforward about. The posting names Docker and AWS, "
+    "and my container work is a generated Dockerfile behind a gateway rather than a "
+    "production deployment I have operated. The adjacent evidence is that I have "
+    "moved between stacks under time pressure more than once, including writing "
+    "Metal compute kernels in C++17 for a project that started in Python.",
+    "The code is at github.com/example/MLcompiler. I would welcome a short "
+    "conversation about which team the internship sits with.",
+)
+
+
 def report(results, label, ok, detail=""):
     print(f"  {label:<52} {'PASS' if ok else 'FAIL'}  {detail}")
     results.append(ok)
@@ -240,6 +267,40 @@ def main():
         report(results, "a gate refusal arrives as a result, not a crash",
                state == "gate-failed",
                f"state {state!r} (a scaffolded letter must not pass)")
+
+        # 14b. THE STEP THAT GETS A FOLDER FROM REFUSED TO PASSING. The letter is
+        #      the one thing neither the server nor a checker can supply, and
+        #      without somewhere to supply it the paste flow would stage twelve
+        #      folders and pass none of them. A short letter comes back as a lint
+        #      finding in the row rather than as a gate refusal after a render.
+        short = ["Applying for the role.", "I built an API gateway.",
+                 "I built a system at Rite Software.", "No gap.", "Thanks."]
+        code, d = post(base, "/api/letter",
+                       {"folder": pipe.name, "paragraphs": short})
+        report(results, "a short letter is refused with the reason, in the row",
+               code == 200 and d.get("ok") is False
+               and any("250 to 350" in f for f in d.get("lint", [])),
+               f"{d.get('words')} words")
+
+        # 14c. and a banned word is caught by the linter BEFORE anything renders
+        banned = list(FULL_LETTER)
+        banned[0] = banned[0] + " The tooling here is robust."  # writing-lint: allow=banned-word reason="the fixture IS a banned word; without one this control cannot be seen to fire"
+        code, d = post(base, "/api/letter",
+                       {"folder": pipe.name, "paragraphs": banned})
+        report(results, "a banned word is caught before the render",
+               code == 200 and d.get("ok") is False
+               and any("banned-word" in f for f in d.get("lint", [])),
+               "; ".join(d.get("lint", []))[:44])
+
+        # 14d. a finished letter lints clean, gates, and the record says so
+        code, d = post(base, "/api/letter",
+                       {"folder": pipe.name, "paragraphs": list(FULL_LETTER)})
+        rec = pipe.read_record()
+        report(results, "a finished letter passes the gate from the page",
+               code == 200 and d.get("ok") is True
+               and (rec.get("gate") or {}).get("result") == "passed",
+               f"{d.get('words')} words, gate "
+               f"{(rec.get('gate') or {}).get('result')}")
         shutil.rmtree(pipe.dir, ignore_errors=True)
 
         # 15. NO VIEW IS WRITTEN TO DISK. The workbook, the tracker CSV and the

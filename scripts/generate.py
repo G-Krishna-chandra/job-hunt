@@ -87,7 +87,16 @@ def main():
          "--keep", keep_arg, "--skills", skills,
          "--coursework", args.coursework, "--out", job.resume_tex])
     run([os.path.join(ROOT, "scripts", "application_questions.py"), "--job", args.job])
-    if not os.path.exists(job.cover_tex):
+    # A letter for a form with no letter field is work nobody asked for, and a
+    # scaffold left in the folder makes the gate refuse forever for a letter that
+    # was never wanted. Where the board SAYS no, none is written and the reason goes
+    # on the record; where the board cannot be read, one is scaffolded, because a
+    # missing letter costs more than an unused one.
+    accepted = (job.read_record().get("cover_letter") or {}).get("accepted_by_form")
+    if accepted is False:
+        if os.path.exists(job.cover_tex):
+            os.remove(job.cover_tex)
+    elif not os.path.exists(job.cover_tex):
         cover_letter.scaffold(job, addressee=args.addressee or None)
 
     record = job.read_record()

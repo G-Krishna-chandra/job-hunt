@@ -117,6 +117,17 @@ def load_pending():
         return json.load(f)
 
 
+def _letter_words(job):
+    """-1 when this folder wants no letter, otherwise the body's word count."""
+    import cover_letter
+    if not os.path.exists(job.cover_tex):
+        return -1
+    try:
+        return cover_letter.word_count(job.cover_tex)
+    except Exception:                                  # noqa: BLE001
+        return 0
+
+
 def row_status(rec, job):
     if rec.get("status") == "closed":
         return "closed"
@@ -167,6 +178,8 @@ def rows():
                 ("questions", job.questions), ("outreach", job.outreach))
                 if os.path.exists(v)},
             "running": job.name in RUNNING_FOLDERS,
+            "letter_words": _letter_words(job),
+            "letter_wanted": (rec.get("cover_letter") or {}).get("accepted_by_form"),
         })
     for p in load_pending():
         out.append({
@@ -255,6 +268,56 @@ def run_pipeline(jid, p):
 # --------------------------------------------------------------------------
 # http
 # --------------------------------------------------------------------------
+
+def write_letter(payload):
+    """Put a written letter into a folder, lint it, and re-gate. -> (code, body)
+
+    THE PROSE IS NOT GENERATED HERE. This writes what the user typed into the body
+    span, runs the same linter the gate runs, and re-gates on the same script. It
+    exists because the paste flow otherwise ends at a refused folder every time:
+    the letter is the one step that needs judgment, and without somewhere to supply
+    it the page could stage twelve folders and pass none of them.
+
+    The linter runs FIRST and its findings come back to the row, so a banned word
+    or a vocabulary superset is seen in the box where the sentence still is, rather
+    than as a gate refusal after a render.
+    """
+    import application
+    import cover_letter
+    folder = payload.get("folder") or ""
+    job = application.Job(folder)
+    if not os.path.exists(job.record):
+        return 404, {"error": f"no application record in {folder}"}
+    if folder in RUNNING_FOLDERS:
+        return 409, {"error": "a generation job is running on this folder"}
+    paras = [p for p in (payload.get("paragraphs") or []) if p and p.strip()]
+    if not paras:
+        return 400, {"error": "no paragraphs given"}
+    cover_letter.write_body(job, paras)
+
+    proc = subprocess.run(
+        [PY, os.path.join(ROOT, "scripts", "lint_writing.py"), "--paths",
+         job.cover_tex], capture_output=True, text=True, cwd=ROOT)
+    if proc.returncode == 2:
+        return 500, {"error": "the linter itself failed:\n" + proc.stderr[:400]}
+    if proc.returncode != 0:
+        findings = [l.split(": ", 1)[-1] for l in proc.stdout.splitlines()
+                    if ".tex:" in l]
+        return 200, {"ok": False, "words": cover_letter.word_count(job.cover_tex),
+                     "lint": findings or [proc.stdout.strip()[:400]]}
+
+    subprocess.run([PY, os.path.join(ROOT, "scripts", "apply_gate.py"), "--snapshot"],
+                   capture_output=True, cwd=ROOT)
+    proc = subprocess.run(
+        [PY, os.path.join(ROOT, "scripts", "apply_gate.py"), "--run", "--job", folder],
+        capture_output=True, text=True, cwd=ROOT)
+    if proc.returncode != 0:
+        tail = [l for l in (proc.stdout + proc.stderr).splitlines() if l.strip()][-6:]
+        return 200, {"ok": False, "words": cover_letter.word_count(job.cover_tex),
+                     "gate": "refused", "lint": tail}
+    return 200, {"ok": True, "gate": "passed",
+                 "words": cover_letter.word_count(job.cover_tex)}
+
 
 def contact_tick(folder, who, field, value):
     """Mark one PERSON sent or replied, inside the record that holds them.
@@ -352,7 +415,9 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == "/":
             return self._send(200, PAGE, "text/html; charset=utf-8")
         if parts.path == "/api/rows":
-            return self._send(200, {"rows": rows(), "defaults": DEFAULTS})
+            import cover_letter
+            return self._send(200, {"rows": rows(), "defaults": DEFAULTS,
+                                    "briefs": cover_letter.PARAGRAPH_BRIEFS})
         if parts.path == "/api/queue":
             import send_queue
             return self._send(200, send_queue.batches())
@@ -389,6 +454,8 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, KeyError) as exc:
                 return self._send(409, {"error": str(exc)})
             return self._send(200, {"ok": True})
+        if parts.path == "/api/letter":
+            return self._send(*write_letter(payload))
         if parts.path == "/api/contact-tick":
             try:
                 contact_tick(payload["folder"], payload["who"], payload["field"],
@@ -451,11 +518,11 @@ straight to the record. This server generates and stages; it never sends.</p>
 </nav>
 <div id="root">loading</div>
 <script>
-let DEF={};
+let DEF={},BRIEFS=[];
 function esc(s){return (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 function pill(s){const c={'generated':'generated','no JD':'nojd','ineligible':'ineligible','capped':'capped','closed':'closed'}[s]||'';return `<span class="pill ${c}">${esc(s)}</span>`}
 async function load(){
-  const d=await (await fetch('/api/rows')).json(); DEF=d.defaults;
+  const d=await (await fetch('/api/rows')).json(); DEF=d.defaults; BRIEFS=d.briefs||[];
   const rs=d.rows;
   let h=`<table><thead><tr><th>status</th><th>role</th><th>coh</th><th>fit</th>
   <th>pages/fill</th><th>gate</th><th>files</th><th>contacts</th>
@@ -472,6 +539,8 @@ async function load(){
           ${r.closed_reason?`<div class="mut">${esc(r.closed_reason)}</div>`:''}
           ${r.detail?`<div class="mut">${esc(r.detail)}</div>`:''}
           ${r.status==='no JD'&&r.url?pasteBox(r):''}
+          ${r.kind==='folder'&&r.status==='staged'?letterBox(r):''}
+          ${r.letter_words===-1&&r.kind==='folder'?'<div class="mut">no letter: the form does not take one</div>':''}
           <div class="err" id="err-${esc(r.folder)}"></div></td>
       <td>${r.cohort==null?'':r.cohort+'d'}</td><td>${r.fit==null?'':r.fit}</td>
       <td>${r.pages==null?'':r.pages+' / '+(r.fill==null?'':r.fill)}</td>
@@ -493,6 +562,32 @@ function pasteBox(r){
    <div class="mut">primary</div><input type="text" id="pri-${esc(r.folder)}" value="${esc(DEF.primary)}">
    <button onclick="submitPaste('${esc(r.folder)}','${esc(r.company)}','${esc(r.role)}','${esc(r.url)}',${r.cohort==null?'null':r.cohort})">generate</button>
   </div>`;
+}
+function letterBox(r){
+  const w=r.letter_words||0;
+  return `<div class="paste">
+   <b>the letter is what the gate is waiting for</b>
+   <div class="mut">body is ${w} words; it has to land between 250 and 350.
+     Write the five paragraphs and submit: this lints the file and re-gates the
+     folder. Nothing is generated for you, and nothing is sent.</div>
+   ${BRIEFS.map((b,i)=>`<div class="mut">${i+1}. ${esc(b)}</div>
+     <textarea id="p${i}-${esc(r.folder)}"></textarea>`).join('')}
+   <button onclick="submitLetter('${esc(r.folder)}')">lint and gate</button>
+   <div id="lerr-${esc(r.folder)}"></div>
+  </div>`;
+}
+async function submitLetter(folder){
+  const box=document.getElementById('lerr-'+folder);
+  box.innerHTML='<span class="run">linting</span>';
+  const paragraphs=BRIEFS.map((_b,i)=>document.getElementById(`p${i}-`+folder).value);
+  const res=await fetch('/api/letter',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({folder,paragraphs})});
+  const d=await res.json();
+  if(d.error){box.innerHTML=`<span class="bad">${esc(d.error)}</span>`;return}
+  if(d.ok){box.innerHTML=`<span style="color:var(--ok)">gate passed, ${d.words} words</span>`;
+    setTimeout(load,800);return}
+  box.innerHTML=`<span class="bad">${d.gate==='refused'?'gate refused':'lint'} (${d.words} words)</span>`
+    +'<div class="err">'+(d.lint||[]).map(esc).join('\n')+'</div>';
 }
 async function tick(folder,field,value,el){
   const res=await fetch('/api/tick',{method:'POST',headers:{'Content-Type':'application/json'},
