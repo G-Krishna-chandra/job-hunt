@@ -168,6 +168,43 @@ HANDLERS = [
 
 # --- fallbacks -------------------------------------------------------------
 
+# A company careers page that embeds a Greenhouse board rather than redirecting to
+# one. The job id is in the query string; the board token appears only in the page's
+# own embed script, so both halves have to be read before there is an API to ask.
+GH_EMBED_RE = re.compile(r"job_board/js\?for=([A-Za-z0-9_-]+)")
+GH_ID_RE = re.compile(r"(?:gh_jid=|/)(\d{6,})")
+
+
+def greenhouse_embedded(url, parts, page):
+    """Greenhouse behind a company's own careers URL. -> the posting, or ValueError.
+
+    Worth a handler of its own because the failure is silent rather than loud. A
+    plain fetch of quantbot.com/careers/?gh_jid=4299767009 returns 200 with a
+    navigation menu and the sentence "Recruitment for Summer 2026 internships is now
+    closed", which is about a different year and about a different job. Nothing in
+    that page says it is not the posting, so the fallback path would have handed back
+    page chrome that reads like an answer.
+    """
+    job_id = (urllib.parse.parse_qs(parts.query).get("gh_jid") or [None])[0]
+    if not job_id:
+        m = GH_ID_RE.search(parts.path)
+        job_id = m.group(1) if m else None
+    if not job_id:
+        raise ValueError("no Greenhouse job id in this URL")
+    m = GH_EMBED_RE.search(page)
+    if not m:
+        raise ValueError("no Greenhouse board token embedded in this page")
+    board = m.group(1)
+    d = _fetch(f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs/{job_id}"
+               f"?content=true", as_json=True)
+    return _doc(
+        url, d.get("title"), d.get("company_name"),
+        (d.get("location") or {}).get("name"),
+        extra={"board": board, "req": d.get("id"), "posted": d.get("updated_at")},
+        body=strip_html(d.get("content", "")),
+    )
+
+
 def jsonld(url, page):
     """schema.org JobPosting embedded in the HTML. Many career sites ship this."""
     for block in re.findall(
@@ -207,10 +244,13 @@ def fetch_jd(url: str) -> str:
         if re.search(pattern, parts.netloc):
             return handler(url, parts)
     page = _fetch(url)
-    try:
-        return jsonld(url, page)
-    except ValueError:
-        return raw_html(url, page)
+    for handler in (greenhouse_embedded, jsonld):
+        try:
+            return handler(url, parts, page) if handler is greenhouse_embedded \
+                else handler(url, page)
+        except ValueError:
+            continue
+    return raw_html(url, page)
 
 
 def main() -> int:

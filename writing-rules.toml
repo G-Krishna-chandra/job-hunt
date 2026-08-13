@@ -330,6 +330,16 @@ pattern = "job-content/*/job-description.md"
 kind = "fetched job description, verbatim; the cover letter's extra vocabulary source"
 scope = "input"
 
+# The render-based fit search writes candidate cuts here and compiles each one to
+# measure the page it actually produces. They are scratch: regenerable, gitignored,
+# and never sent. Registered rather than hidden, because the registry's whole claim
+# is that a run writes nothing it has not declared, and a scratch directory that
+# escapes it is the same hole as an artifact that does.
+[[artifacts.registry]]
+pattern = ".fit-work/*"
+kind = "scratch renders from the --fit binary search; regenerable, never sent"
+scope = "input"
+
 [[artifacts.registry]]
 pattern = "job-content/*/application-questions.md"
 kind = "the form's questions and drafted answers; pasted by hand, never submitted"

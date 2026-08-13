@@ -60,6 +60,23 @@ def _get(url):
         return json.loads(r.read().decode())
 
 
+def board_from_posting(job):
+    """The board fetch_jd recorded in the posting's own header. -> (board, token)
+
+    A company careers page that embeds Greenhouse never says greenhouse.io in its
+    URL, so detecting the board from the host alone answers "unknown" and the form
+    goes unread. fetch_jd already had to find the token to fetch the posting at all,
+    and it writes it into the header, so the answer is on disk rather than guessable.
+    """
+    if not os.path.exists(job.jd):
+        return None, None
+    for line in open(job.jd, encoding="utf-8").read().splitlines()[:12]:
+        m = re.match(r"BOARD:\s*(\S+)", line.strip())
+        if m:
+            return "greenhouse", m.group(1)
+    return None, None
+
+
 def detect_board(url):
     host = urllib.parse.urlparse(url or "").netloc.lower()
     if "greenhouse.io" in host:
@@ -73,10 +90,12 @@ def detect_board(url):
     return "unknown"
 
 
-def greenhouse_questions(url):
+def greenhouse_questions(url, token=None):
     """-> (questions, error). Greenhouse exposes these unauthenticated."""
-    parts = urllib.parse.urlparse(url).path.strip("/").split("/")
-    token = next((p for p in parts if p and p not in ("embed", "job_app", "jobs")), None)
+    if not token:
+        parts = urllib.parse.urlparse(url).path.strip("/").split("/")
+        token = next((p for p in parts
+                      if p and p not in ("embed", "job_app", "jobs")), None)
     m = re.search(r"(?:gh_jid=|/jobs/)(\d+)", url)
     if not (token and m):
         return [], f"could not read a board token and job id out of {url}"
@@ -293,9 +312,13 @@ def main():
 
     url = record.get("source_url") or ""
     board = detect_board(url)
+    token = None
+    if board == "unknown":
+        board, token = board_from_posting(job)
+        board = board or "unknown"
     questions, error = [], None
     if board == "greenhouse":
-        questions, error = greenhouse_questions(url)
+        questions, error = greenhouse_questions(url, token)
 
     path = os.path.join(job.dir, "application-questions.md")
     with open(path, "w", encoding="utf-8") as f:
