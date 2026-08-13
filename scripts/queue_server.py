@@ -256,6 +256,47 @@ def run_pipeline(jid, p):
 # http
 # --------------------------------------------------------------------------
 
+def contact_tick(folder, who, field, value):
+    """Mark one PERSON sent or replied, inside the record that holds them.
+
+    The send queue rows are people rather than applications, so they need their own
+    state; without it the page could only say the application had been written to,
+    not which of its three contacts had. Setting the first contact send also sets
+    the application's sent_at, because followup-window is enforced against that and
+    a follow-up is owed from the first approach rather than the last.
+    """
+    import application
+    import datetime
+    if folder in RUNNING_FOLDERS:
+        raise ValueError("a generation job is running on this folder; try again "
+                         "when it finishes")
+    if field not in ("sent", "replied"):
+        raise ValueError(f"unknown field {field!r}")
+    today = datetime.date.today().isoformat()
+    due = (datetime.date.today() + datetime.timedelta(days=6)).isoformat()
+
+    def mutate(d):
+        out = d.setdefault("outreach", {})
+        people = out.get("assigned_contacts") or []
+        hit = next((p for p in people if p.get("who") == who), None)
+        if hit is None:
+            raise ValueError(f"{who!r} is not assigned to this application")
+        hit[f"{field}_at"] = today if value else None
+        if field == "sent":
+            chans = set(out.get("sent_channels") or [])
+            if value:
+                chans.add(hit.get("channel") or "email")
+                d["sent_at"] = d.get("sent_at") or today
+                out["followup_date"] = out.get("followup_date") or due
+            elif not any(p.get("sent_at") for p in people):
+                chans.clear()
+                d["sent_at"] = None
+                out["followup_date"] = None
+            out["sent_channels"] = sorted(chans)
+
+    return application.Job(folder).update_record(mutate)
+
+
 def tick(folder, field, value):
     """A tick IS the data. applied_at and sent_at come from here and nowhere else,
     and followup-window is enforced against sent_at."""
@@ -312,6 +353,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, PAGE, "text/html; charset=utf-8")
         if parts.path == "/api/rows":
             return self._send(200, {"rows": rows(), "defaults": DEFAULTS})
+        if parts.path == "/api/queue":
+            import send_queue
+            return self._send(200, send_queue.batches())
+        if parts.path == "/api/tracker":
+            import application
+            return self._send(200, {"rows": application.tracker_rows()})
         if parts.path.startswith("/api/job/"):
             jid = parts.path.rsplit("/", 1)[-1]
             with JOBS_LOCK:
@@ -339,6 +386,13 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == "/api/tick":
             try:
                 tick(payload["folder"], payload["field"], bool(payload["value"]))
+            except (ValueError, KeyError) as exc:
+                return self._send(409, {"error": str(exc)})
+            return self._send(200, {"ok": True})
+        if parts.path == "/api/contact-tick":
+            try:
+                contact_tick(payload["folder"], payload["who"], payload["field"],
+                             bool(payload["value"]))
             except (ValueError, KeyError) as exc:
                 return self._send(409, {"error": str(exc)})
             return self._send(200, {"ok": True})
@@ -378,10 +432,23 @@ input[type=text]{width:100%;font:12px ui-monospace,Menlo,monospace}
 .paste{padding:8px;border:1px dashed var(--line);margin-top:6px}
 .err{color:var(--bad);white-space:pre-wrap}
 .run{color:var(--warn)}
+nav{margin:0 0 12px}nav button{background:none;border:1px solid var(--line);color:var(--mut);
+padding:4px 10px;margin-right:4px;border-radius:4px}
+nav button.on{color:var(--fg);border-color:var(--fg)}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);
+margin:18px 0 6px}
+.day{margin:14px 0 4px;font-weight:600}
+.warn{color:var(--warn)}.bad{color:var(--bad)}
 </style></head><body>
 <h1>job queue</h1>
-<p class="sub">A view over job-content/*/application.json, which stays the only store.
-Ticks write straight to the record. This server generates and stages; it never sends.</p>
+<p class="sub">Every view over job-content/*/application.json, which stays the only
+store. Nothing here is written to disk, so nothing here can go stale. Ticks write
+straight to the record. This server generates and stages; it never sends.</p>
+<nav id="tabs">
+  <button data-tab="apps" class="on" onclick="go('apps')">applications</button>
+  <button data-tab="send" onclick="go('send')">send queue</button>
+  <button data-tab="track" onclick="go('track')">tracker</button>
+</nav>
 <div id="root">loading</div>
 <script>
 let DEF={};
@@ -453,7 +520,65 @@ async function poll(jid,folder){
   err.textContent=(s.state==='gate-failed'?'gate refused:\n':'failed:\n')+(s.error||'');
   load();
 }
-load(); setInterval(load, 15000);
+let TAB='apps';
+function go(t){TAB=t;for(const b of document.querySelectorAll('nav button'))
+  b.className=b.dataset.tab===t?'on':'';load()}
+async function loadSend(){
+  const d=await (await fetch('/api/queue')).json();
+  const tick=(r,f,on)=>`<input type="checkbox" ${on?'checked':''} onchange="ctick('${esc(r.folder)}','${esc(r.who)}','${f}',this.checked,this)">`;
+  const flags=r=>[r.identification==='weak'?`<div class="warn">confirm first: ${esc(r.weak_reason||'')}</div>`:'',
+                  r.location_note?`<div class="warn">${esc(r.location_note)}</div>`:''].join('');
+  const tbl=(rows,cols)=>`<table><thead><tr>${cols}</tr></thead><tbody>`+rows.map(r=>
+    `<tr><td>${esc(r.who)}<div class="mut">${esc(r.kind)}</div></td>
+     <td>${esc(r.reach)}${flags(r)}<div class="err" id="cerr-${esc(r.folder)}-${esc(r.who)}"></div></td>
+     <td>${esc(r.company)}<div class="mut">${esc(r.role).slice(0,44)}</div></td>
+     <td>${r.fit}</td>
+     <td><a href="/file?path=${encodeURIComponent(r.draft)}" target="_blank">draft</a></td>
+     <td>${tick(r,'sent',!!r.sent_at)}</td><td>${tick(r,'replied',!!r.replied_at)}</td></tr>`
+   ).join('')+'</tbody></table>';
+  const cols=`<th>person</th><th>reach at</th><th>application</th><th>fit</th><th></th><th>sent</th><th>replied</th>`;
+  let h=`<h2>email first, verified addresses only (${d.email.length})</h2>
+    <p class="sub">An email costs none of the weekly invite budget and lands somewhere
+    the reader controls. Only Hunter-verified addresses appear here: a commit author
+    field is provenance, not a mailbox, and three of those bounced.</p>`;
+  h+=d.email.length?tbl(d.email,cols):'<p class="mut">none verified yet</p>';
+  h+=`<h2>linkedin, ${d.daily} a day, ${d.weekly} a week</h2>
+    <p class="sub">Best fit first, paced across ${d.days} day(s). Those ceilings are
+    from public reporting rather than published limits, and acceptance under roughly
+    30 percent throttles the account, so a weak target costs future capacity.</p>`;
+  let day=0;
+  for(const r of d.linkedin){
+    if(!r.sent_at && r.day!==day){day=r.day;h+=`<div class="day">day ${day}</div>`+tbl([r],cols);}
+    else h+=tbl([r],cols);
+  }
+  if(d.unproved.length){
+    h+=`<h2 class="bad">not ready: ${d.unproved.length} address(es) unproved</h2>
+    <p class="sub">Built from an employer's pattern and never proved. Four of these
+    domains answer accept_all, which takes any address, so a positive check would say
+    nothing about the person. Confirm by hand or reach them another way.</p>`;
+    h+=tbl(d.unproved,cols);
+  }
+  document.getElementById('root').innerHTML=h;
+}
+async function loadTrack(){
+  const d=await (await fetch('/api/tracker')).json();
+  const keys=['company','role','generated_at','sent_at','pages','fill','gate','followup_date','source_url'];
+  let h=`<table><thead><tr>${keys.map(k=>`<th>${k}</th>`).join('')}</tr></thead><tbody>`;
+  for(const r of d.rows) h+=`<tr>${keys.map(k=>k==='source_url'
+    ?`<td>${r[k]?`<a href="${esc(r[k])}" target="_blank">open</a>`:''}</td>`
+    :`<td>${esc(r[k])}</td>`).join('')}</tr>`;
+  document.getElementById('root').innerHTML=h+'</tbody></table>';
+}
+async function ctick(folder,who,field,value,el){
+  const res=await fetch('/api/contact-tick',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({folder,who,field,value})});
+  if(!res.ok){const e=await res.json();el.checked=!value;
+    document.getElementById(`cerr-${folder}-${who}`).textContent=e.error;return}
+  loadSend();
+}
+const loadApps=load;
+load=async()=>{if(TAB==='apps')return loadApps();if(TAB==='send')return loadSend();return loadTrack()};
+load(); setInterval(()=>load(), 15000);
 </script></body></html>"""
 
 

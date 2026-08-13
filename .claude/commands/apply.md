@@ -31,7 +31,8 @@ Then execute all six steps from CLAUDE.md and report back concisely:
    gate renders it and checks the page count and the fill, so do not eyeball either.
 5. Draft outreach: name 2-3 targets, find emails via scripts/find_emails.py, and
    write outreach/<Company>.md with an artifact-led email + a short LinkedIn note.
-6. Append the row to jobs/tracker.csv with a follow-up date 5-7 days out.
+6. Tick it on `make queue`, which writes applied_at and sent_at into the record
+   and sets the follow-up date 5-7 days out.
 
 ## The gate (not optional, and not a warning)
 

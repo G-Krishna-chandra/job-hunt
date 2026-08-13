@@ -1,5 +1,5 @@
 # Hand run entry point. Same checker as the /apply gate and the pre-commit hook.
-.PHONY: lint controls paths characterize manifest tracker due queue \
+.PHONY: lint controls paths characterize manifest due queue \
         queue-control cap-control outreach-control gate
 
 PY := .venv/bin/python
@@ -36,9 +36,6 @@ characterize:         ## re-measure what pdflatex does to text
 
 manifest:             ## regenerate WRITING-RULES.md from the config
 	$(PY) scripts/lint_writing.py --manifest
-
-tracker:              ## regenerate jobs/tracker.csv from the application records
-	$(PY) scripts/application.py --tracker
 
 due:                  ## applications whose follow-up is due today
 	$(PY) scripts/application.py --due

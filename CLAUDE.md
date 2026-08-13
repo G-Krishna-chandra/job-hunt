@@ -267,8 +267,13 @@ through `Job.update_record`, which holds an exclusive flock across read, mutate 
 write. A single-writer convention was rejected: a convention cannot be demonstrated
 capable of failing, and a lost update already cost four live records once.
 
-`jobs/tracker.csv` is a VIEW: regenerate it with `make tracker`, never edit it.
-`scripts/application.py --sent "<folder>"` is the terminal equivalent of the tick.
+EVERY VIEW IS SERVED. The page has three tabs, applications, send queue and tracker,
+and none of them is written to disk. jobs/tracker.csv and job-content/_send-queue.md
+were deleted for the reason the workbook was: a view on disk drifts the moment a
+record changes, and read-only does not exempt it, it only makes the drift silent.
+The send queue tab paces the LinkedIn batch against `[outreach]` and lists ONLY
+Hunter-verified addresses under email; each row ticks the person, not the
+application. `scripts/application.py --sent "<folder>"` is the terminal equivalent.
 `make due` lists what is due. `followup-window` enforces the 5 to
 7 day window against `sent_at`.
 
@@ -305,7 +310,7 @@ be tested without submitting real applications. Do not build it.
 - Records: job-content/<folder>/application.json, the only store
 - Work queue: make queue        (served on 127.0.0.1 only; ticks write the record)
 - Still to paste: job-content/_pending.json   (rebuilt by `make queue`)
-- Tracker view: `make tracker` regenerates jobs/tracker.csv
+- Tracker and send queue: tabs on `make queue`, never files
 - Follow-ups due: make due
 - Employer caps: [applications] in writing-rules.toml (ByteDance is 2). Enforced in
   run_cohort.py at folder creation and in generate.py at generation

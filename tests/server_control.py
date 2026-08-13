@@ -242,7 +242,70 @@ def main():
                f"state {state!r} (a scaffolded letter must not pass)")
         shutil.rmtree(pipe.dir, ignore_errors=True)
 
-        # 15. an unknown field is refused rather than silently written
+        # 15. NO VIEW IS WRITTEN TO DISK. The workbook, the tracker CSV and the
+        #     send queue markdown were all second copies of the record that drifted
+        #     the moment it changed. Read-only did not exempt them; it only made
+        #     the drift silent.
+        gone = [f for f in ("job-content/_QUEUE.xlsx", "jobs/tracker.csv",
+                            "job-content/_send-queue.md")
+                if os.path.exists(os.path.join(ROOT, f))]
+        report(results, "no generated view of the records exists on disk",
+               not gone, ", ".join(gone) or "workbook, tracker and send queue served")
+
+        # 16. the send queue tab lists ONLY verified addresses under email
+        _c, body = get(base, "/api/queue")
+        q = json.loads(body)
+        leaked = [r["who"] for r in q["email"] if r["verification"] != "verified"]
+        report(results, "the email batch holds verified addresses only",
+               not leaked,
+               f"{len(q['email'])} verified, {len(q['unproved'])} held back"
+               + (", leaked " + ", ".join(leaked) if leaked else ""))
+
+        # 17. and it paces LinkedIn rather than listing everything as day one
+        paced = [r for r in q["linkedin"] if not r["sent_at"]]
+        report(results, "the linkedin batch is paced against the daily ceiling",
+               all(r.get("day") == i // q["daily"] + 1
+                   for i, r in enumerate(paced)),
+               f"{len(paced)} pending over {q['days']} day(s), {q['daily']}/day")
+
+        # 18. a contact tick marks the PERSON, and sets the application's sent_at
+        #     because followup-window is enforced against that.
+        #     ON THE PROBE FOLDER ONLY. An earlier version of this reached for the
+        #     first real row in the queue, ticked it and ticked it back, and
+        #     cleared a sent_at on an application that had genuinely been sent. A
+        #     control that mutates live data is the same defect it exists to catch.
+        probe.update_record(lambda d: d.setdefault("outreach", {}).update(
+            {"assigned_contacts": [{"who": "Probe Person", "kind": "engineer",
+                                    "channel": "email", "email": "p@probe.invalid",
+                                    "verification": "verified"}]}))
+        code, _ = post(base, "/api/contact-tick",
+                       {"folder": probe.name, "who": "Probe Person",
+                        "field": "sent", "value": True})
+        rec = probe.read_record()
+        person = rec["outreach"]["assigned_contacts"][0]
+        report(results, "a contact tick marks the person and the application",
+               code == 200 and bool(person.get("sent_at")) and bool(rec.get("sent_at")),
+               f"person {person.get('sent_at')}, application {rec.get('sent_at')}")
+
+        # 18b. and clearing the last contact clears the application's send too
+        post(base, "/api/contact-tick",
+             {"folder": probe.name, "who": "Probe Person", "field": "sent",
+              "value": False})
+        rec = probe.read_record()
+        report(results, "clearing the last contact clears the application send",
+               rec.get("sent_at") is None
+               and rec["outreach"]["assigned_contacts"][0].get("sent_at") is None,
+               f"sent_at {rec.get('sent_at')!r}")
+
+        # 19. and a contact who is not assigned there cannot be marked
+        code, err = post(base, "/api/contact-tick",
+                         {"folder": probe.name, "who": "Nobody Assigned",
+                          "field": "sent", "value": True})
+        report(results, "a contact not assigned to that folder is refused",
+               code == 409 and "not assigned" in err.get("error", ""),
+               f"HTTP {code}")
+
+        # 20. an unknown field is refused rather than silently written
         code, err = post(base, "/api/tick",
                          {"folder": probe.name, "field": "salary", "value": True})
         report(results, "an unknown tick field is refused", code == 409,

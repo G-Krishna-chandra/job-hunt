@@ -69,7 +69,7 @@ The floor is calibrated by rendering every one-page cut of the master, not chose
     scripts/application.py    the application record, the tracker view, follow-ups
     scripts/find_emails.py    GitHub commit-email finder + pattern/verify
     outreach/playbook.md      who to contact, what to send, message templates
-    jobs/tracker.csv          a VIEW over the records; regenerate, never edit
+    make queue                every view over the records, served, never a file
 
 ### The enforcement layer
     writing-rules.toml        the canonical rules. The only place a rule is stated

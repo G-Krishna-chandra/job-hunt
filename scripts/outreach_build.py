@@ -227,6 +227,17 @@ def main():
             rec = job.read_record()
             rec.setdefault("outreach", {})
             got = assignments.get(job.name) or []
+            # A rebuild must not forget that somebody was already written to. The
+            # per-person send state is set from the queue page and lives on the
+            # assignment; carry it across by name so re-running this does not offer
+            # the same person up for a second approach.
+            was = {p.get("who"): p for p in
+                   (rec["outreach"].get("assigned_contacts") or [])}
+            for p in got:
+                prior = was.get(p.get("who")) or {}
+                for k in ("sent_at", "replied_at"):
+                    if prior.get(k):
+                        p[k] = prior[k]
             rec["outreach"]["assigned_contacts"] = got
             rec["outreach"]["targets"] = got
             rec["outreach"]["company_roster"] = roster

@@ -264,6 +264,11 @@ questions = "application-questions.md"
 # happen again quietly.
 # ---------------------------------------------------------------------------
 [outreach]
+# The working ceilings for connection requests, from public reporting rather than
+# published limits. Acceptance under roughly 30 percent throttles the account, so a
+# weak target costs future capacity; the send queue paces against these.
+linkedin_daily_invites = 20
+linkedin_weekly_invites = 100
 # What an address's provenance may say. ONLY `verified` is send-ready.
 #
 # commit-sourced  the string was in a public commit's author field. That proves it
@@ -359,7 +364,7 @@ scope = "source"
 
 [[artifacts.registry]]
 pattern = "job-content/*/application.json"
-kind = "machine readable application record; jobs/tracker.csv is a view over these"
+kind = "machine readable application record; the only store, every view is served"
 scope = "source"
 
 # Batch level artifacts. They sit at the top of job-content/ rather than inside a
@@ -376,16 +381,6 @@ scope = "source"
 pattern = "job-content/_pending.json"
 kind = "rows with no folder yet: their URL, and why the fetch stopped"
 scope = "input"
-
-[[artifacts.registry]]
-pattern = "job-content/_send-queue.md"
-kind = "paced send order across the LinkedIn and email tracks"
-scope = "source"
-
-[[artifacts.registry]]
-pattern = "jobs/tracker.csv"
-kind = "application tracker, generated from the application.json files"
-scope = "source"
 
 # ---------------------------------------------------------------------------
 # Reframing. Bullets may be reordered, led with the fact the posting cares about,
@@ -889,8 +884,8 @@ id = "no-auto-send"
 status = "declared"
 title = "Never auto-submit an application or auto-send an email"
 sources = [
-  { file = "CLAUDE.md", line = 276, quote = "Automate everything up to the moment of submissi" },
-  { file = ".claude/commands/apply.md", line = 53, quote = "Do NOT submit the application or send anything." },
+  { file = "CLAUDE.md", line = 281, quote = "Automate everything up to the moment of submissi" },
+  { file = ".claude/commands/apply.md", line = 54, quote = "Do NOT submit the application or send anything." },
 ]
 reason = "A property of operator behaviour, not of file contents."
 

@@ -7,11 +7,12 @@ recipient facing filenames are the same for every application. That is deliberat
 a resume named after the company it is being sent to reads as mass applied, and the
 folder name, which does vary, is never seen by anyone outside.
 
-application.json is the machine readable record. jobs/tracker.csv is a VIEW over
-those files, regenerated rather than edited, so there is one place a fact lives.
+application.json is the machine readable record and the only store. The work queue
+serves every view over it, so there is no generated copy to go stale: a view written
+to disk drifts the moment a record changes, and read-only does not exempt it, it only
+makes the drift silent.
 
     python scripts/application.py --list
-    python scripts/application.py --tracker          # rewrite jobs/tracker.csv
     python scripts/application.py --due              # follow-ups due today
     python scripts/application.py --sent "NVIDIA - Software Engineering Intern, Dynamo"
 
@@ -106,20 +107,27 @@ class Job:
         silently discarded, which is the failure mode that already cost four live
         records once.
 
-        The lock is taken on the record file itself rather than on a sidecar, so it
-        creates no path the artifact registry has never heard of. flock is advisory
-        and per open file description, which is exactly the scope wanted: it binds
-        every writer that goes through this class, and this class is the only way
-        anything in this repo writes a record.
+        The lock is taken on the job FOLDER, which is stable, rather than on the
+        record, which write_record replaces. flock is advisory and per open file
+        description, which is exactly the scope wanted: it binds every writer that
+        goes through this class, and this class is the only way anything in this
+        repo writes a record.
         """
         self.ensure()
-        fh = open(self.record, "a+", encoding="utf-8")
+        # THE LOCK IS ON THE FOLDER, NOT THE RECORD. write_record replaces the
+        # record through os.replace, which swaps the inode: a lock taken on the old
+        # file keeps excluding nothing, because the next writer opens the path and
+        # gets a different inode to lock. Two racing writers then both proceed and
+        # the loser's field is written back out of a stale copy. The folder is never
+        # replaced, so a lock on it holds for the whole read-modify-write.
+        # tests/server_control.py caught exactly this by racing two fields.
+        fd = os.open(self.dir, os.O_RDONLY)
         try:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            fcntl.flock(fd, fcntl.LOCK_EX)
             yield self
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-            fh.close()
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
 
     def write_record(self, data):
         """Atomic. A reader never sees a half written record, and a crash mid-write
@@ -306,19 +314,6 @@ def tracker_rows(cfg=None):
     return rows
 
 
-def write_tracker(cfg=None):
-    """jobs/tracker.csv is a VIEW. Regenerated, never hand edited, so a fact lives
-    in exactly one place and the two cannot disagree."""
-    rows = tracker_rows(cfg)
-    path = os.path.join(ROOT, "jobs", "tracker.csv")
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=TRACKER_COLUMNS)
-        w.writeheader()
-        for row in rows:
-            w.writerow(row)
-    return path, len(rows)
-
 
 def due_followups(cfg=None, today=None):
     """Applications sent, not yet followed up, whose follow-up date has arrived."""
@@ -337,7 +332,6 @@ def due_followups(cfg=None, today=None):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
     ap.add_argument("--list", action="store_true", help="list job folders")
-    ap.add_argument("--tracker", action="store_true", help="regenerate jobs/tracker.csv")
     ap.add_argument("--due", action="store_true", help="follow-ups due today")
     ap.add_argument("--sent", metavar="FOLDER",
                     help="record that this application was sent today")
@@ -353,10 +347,6 @@ def main():
                   f"gate {r.get('gate', {}).get('result') or '?'}")
         return 0
 
-    if args.tracker:
-        path, n = write_tracker()
-        print(f"wrote {os.path.relpath(path, ROOT)} from {n} application record(s)")
-        return 0
 
     if args.sent:
         job = Job(args.sent)
@@ -368,7 +358,6 @@ def main():
         due = (datetime.date.fromisoformat(today) + datetime.timedelta(days=6)).isoformat()
         r.setdefault("outreach", {})["followup_date"] = due
         job.write_record(r)
-        write_tracker()
         print(f"{job.name}: sent_at {today}, follow up on {due}")
         return 0
 
@@ -387,7 +376,7 @@ def main():
         print("\nOne follow-up, then stop. See outreach/playbook.md.")
         return 0
 
-    ap.error("pass --list, --tracker, --due, or --sent")
+    ap.error("pass --list, --due, or --sent")
 
 
 if __name__ == "__main__":
