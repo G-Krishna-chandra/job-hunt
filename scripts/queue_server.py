@@ -137,9 +137,17 @@ def _letter_words(job):
         return 0
 
 
-# What the user can act on today. Everything else is behind the toggle, because a
-# page worked from daily should open on the work rather than on the archive.
-ACTIONABLE = ("staged", "no JD", "refused")
+# What the page opens on. Everything else is one filter click away, because a page
+# worked from daily should open on the work rather than on the archive. `generated`
+# is in here because a generated folder still has to be applied to.
+DEFAULT_STATUS = ("generated", "staged", "refused", "no JD")
+
+# Every status a row can carry, in the order the filter bar offers them.
+ALL_STATUS = ("generated", "staged", "refused", "no JD", "closed", "dismissed",
+              "ineligible", "capped")
+
+PROGRESS = ("applied", "not applied", "emailed", "not emailed", "linkedin sent",
+            "not sent", "follow-up due")
 
 
 def _letter_paragraphs(job):
@@ -162,9 +170,18 @@ def _letter_paragraphs(job):
 
 
 def row_status(rec, job):
-    st = rec.get("status")
-    if st in ("closed", "dismissed"):
-        return st
+    """The REASON, not the fact of being out of the way.
+
+    "dismissed" was doing two jobs: it said a row had left the working set, and it
+    replaced whatever had actually put it there. A capped row and a row ruled out by
+    hand are not the same thing, and rendering both as the same word pushed the real
+    reason into small text underneath. The flag says a row is out; the status says
+    why it is out.
+    """
+    if rec.get("status") == "closed":
+        return "closed"
+    if rec.get("status") == "dismissed":
+        return (rec.get("dismissed_reason") or "dismissed").strip()
     if not os.path.exists(job.jd):
         return "no JD"
     gate = (rec.get("gate") or {}).get("result")
@@ -213,6 +230,7 @@ def rows():
                 ("questions", job.questions), ("outreach", job.outreach))
                 if os.path.exists(v)},
             "running": job.name in RUNNING_FOLDERS,
+            "dismissed": rec.get("status") in ("closed", "dismissed"),
             "letter_words": _letter_words(job),
             "letter_paragraphs": _letter_paragraphs(job),
             "letter_wanted": (rec.get("cover_letter") or {}).get("accepted_by_form"),
@@ -228,16 +246,23 @@ def rows():
         out.append({
             "kind": "pending", "folder": p["folder"], "company": p["company"],
             "role": p["title"],
-            "status": "dismissed" if p.get("dismissed") else
-                      {"fetch failed": "no JD"}.get(p["state"], p["state"]),
-            "detail": p.get("detail", "") if not p.get("dismissed")
-                      else (p.get("dismissed_reason") or p.get("detail", "")),
+            # A dismissed capped row is still capped. Only a row with no state of
+            # its own falls back to the reason the user gave.
+            "status": ({"fetch failed": "no JD"}.get(p["state"], p["state"])
+                       if p["state"] != "fetch failed" or not p.get("dismissed")
+                       else (p.get("dismissed_reason") or "dismissed").strip()),
+            "dismissed": bool(p.get("dismissed")),
+            "detail": p.get("detail", ""),
             "cohort": p.get("cohort"),
             "url": p.get("url", ""), "fit": None, "contacts": 0, "verified": 0,
             "sendable": 0, "files": {}, "running": p["folder"] in RUNNING_FOLDERS,
         })
     out.sort(key=lambda r: ((0, r["cohort"]) if r.get("cohort") is not None else (1, 0),
                             -(r.get("fit") or 0), r["company"], r["role"]))
+    # Numbered over the WHOLE list, not the filtered view, so "row 12" means the
+    # same row after a filter changes and can be said out loud in a conversation.
+    for i, r in enumerate(out, 1):
+        r["n"] = i
     return out
 
 
@@ -495,7 +520,9 @@ class Handler(BaseHTTPRequestHandler):
             import cover_letter
             return self._send(200, {"rows": rows(), "defaults": DEFAULTS,
                                     "briefs": cover_letter.PARAGRAPH_BRIEFS,
-                                    "actionable": list(ACTIONABLE)})
+                                    "status_all": list(ALL_STATUS),
+                                    "status_default": list(DEFAULT_STATUS),
+                                    "progress_all": list(PROGRESS)})
         if parts.path == "/api/queue":
             import send_queue
             return self._send(200, send_queue.batches())
@@ -586,7 +613,16 @@ input[type=text]{width:100%;font:12px ui-monospace,Menlo,monospace}
 nav{margin:0 0 12px}nav button{background:none;border:1px solid var(--line);color:var(--mut);
 padding:4px 10px;margin-right:4px;border-radius:4px}
 nav button.on{color:var(--fg);border-color:var(--fg)}
-#showall{color:var(--mut);margin-left:10px}
+#filters{margin:0 0 12px;font-size:11px}
+#filters .grp{margin:3px 0}
+#filters b{color:var(--mut);text-transform:uppercase;letter-spacing:.04em;
+margin-right:6px;font-weight:600}
+#filters label{margin-right:8px;color:var(--mut);white-space:nowrap}
+#filters label.on{color:var(--fg)}
+#count{color:var(--fg);font-weight:600;margin-left:6px}
+td.n{color:var(--mut);text-align:right;width:34px}
+.apply{background:none;border:1px solid var(--ok);color:var(--ok);padding:1px 8px;
+border-radius:4px;font-size:11px}
 tr.done td{opacity:.55}
 .dismiss{background:none;border:1px solid var(--line);color:var(--mut);
 padding:1px 6px;border-radius:4px;font-size:11px}
@@ -603,18 +639,51 @@ straight to the record. This server generates and stages; it never sends.</p>
   <button data-tab="apps" class="on" onclick="go('apps')">applications</button>
   <button data-tab="send" onclick="go('send')">send queue</button>
   <button data-tab="track" onclick="go('track')">tracker</button>
-  <label id="showall"><input type="checkbox" onchange="ALL=this.checked;load()"> show
-    everything (generated, closed, dismissed, ineligible, capped)</label>
 </nav>
+<div id="filters"></div>
 <div id="root">loading</div>
 <script>
-let DEF={},BRIEFS=[],ACT=[],ALL=false;
+let INIT=false; let DEF={},BRIEFS=[],STATUS_ALL=[],PROGRESS_ALL=[];
+let fStatus=new Set(), fProgress=new Set();
+// Status filters OR together: a row has one status, so asking for two means either.
+// Progress filters AND together, which is what makes "applied but not emailed" a
+// question you can ask. Asking for both halves of a pair returns nothing, correctly.
+const PRED={
+ 'applied':r=>r.applied, 'not applied':r=>r.kind==='folder'&&!r.applied,
+ 'emailed':r=>r.emailed, 'not emailed':r=>r.kind==='folder'&&!r.emailed,
+ 'linkedin sent':r=>r.linkedin, 'not sent':r=>r.kind==='folder'&&!r.linkedin,
+ 'follow-up due':r=>!!r.followup_date&&!r.followed_up&&
+   r.followup_date<=new Date().toISOString().slice(0,10),
+};
+function matches(r){
+  if(fStatus.size&&!fStatus.has(r.status)&&!(fStatus.has('dismissed')&&r.dismissed))return false;
+  for(const p of fProgress) if(!PRED[p](r)) return false;
+  return true;
+}
 function esc(s){return (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
-function pill(s){const c={'generated':'generated','no JD':'nojd','ineligible':'ineligible','capped':'capped','closed':'closed'}[s]||'';return `<span class="pill ${c}">${esc(s)}</span>`}
+function pill(s){const c={'generated':'generated','no JD':'nojd','refused':'nojd',
+  'ineligible':'ineligible','capped':'capped','closed':'closed'}[s]||'closed';
+  const short=s.length>34?s.slice(0,32)+'..':s;
+  return `<span class="pill ${c}" title="${esc(s)}">${esc(short)}</span>`}
 async function load(){
-  const d=await (await fetch('/api/rows')).json(); DEF=d.defaults; BRIEFS=d.briefs||[]; ACT=d.actionable||[];
-  const rs=d.rows.filter(r=>ALL||ACT.includes(r.status));
-  const hid=d.rows.length-rs.length;
+  const d=await (await fetch('/api/rows')).json(); DEF=d.defaults; BRIEFS=d.briefs||[]; STATUS_ALL=d.status_all||[]; PROGRESS_ALL=d.progress_all||[];
+  if(!fStatus.size&&!INIT){INIT=true;for(const x of (d.status_default||[]))fStatus.add(x)}
+  // The eight named statuses only. A dismissal reason is free text and belongs in
+  // the row, not as a filter chip per phrase; "dismissed" catches all of them
+  // through the flag, whatever reason each one carries.
+  const count=x=>d.rows.filter(r=>x==='dismissed'?r.dismissed:r.status===x).length;
+  const opts=STATUS_ALL.filter(x=>count(x)>0||fStatus.has(x));
+  const rs=d.rows.filter(matches);
+  document.getElementById('filters').innerHTML=
+    `<div class="grp"><b>status</b>`+opts.map(x=>
+      `<label class="${fStatus.has(x)?'on':''}"><input type="checkbox" ${fStatus.has(x)?'checked':''}
+        onchange="tog(fStatus,'${esc(x)}')"> ${esc(x)} <span class="mut">${count(x)}</span></label>`).join('')+
+    `<a href="#" onclick="fStatus.clear();load();return false">clear</a></div>
+     <div class="grp"><b>progress</b>`+PROGRESS_ALL.map(x=>
+      `<label class="${fProgress.has(x)?'on':''}"><input type="checkbox" ${fProgress.has(x)?'checked':''}
+        onchange="tog(fProgress,'${esc(x)}')"> ${esc(x)}</label>`).join('')+
+    `<a href="#" onclick="fProgress.clear();load();return false">clear</a>
+     <span id="count">${rs.length} of ${d.rows.length} row(s)</span></div>`;
   let h=`<table><thead><tr><th>status</th><th>role</th><th>coh</th><th>fit</th>
   <th>pages/fill</th><th>gate</th><th>files</th><th>contacts</th>
   <th>applied</th><th>emailed</th><th>li</th><th>f/u</th><th></th></tr></thead><tbody>`;
@@ -625,6 +694,7 @@ async function load(){
     const tick=(fld,on)=>r.kind!=='folder'?'':
       `<input type="checkbox" ${on?'checked':''} ${r.running?'disabled':''} onchange="tick('${esc(r.folder)}','${fld}',this.checked,this)">`;
     h+=`<tr class="${r.kind==='pending'?'pending':''}" id="row-${esc(r.folder)}">
+      <td class="n">${r.n}</td>
       <td>${pill(r.status)}${r.running?' <span class="run">running</span>':''}</td>
       <td><div class="role">${esc(r.role)}</div><div class="mut">${esc(r.company)}</div>
           ${r.closed_reason?`<div class="mut">${esc(r.closed_reason)}</div>`:''}
@@ -638,12 +708,20 @@ async function load(){
       <td>${esc(r.gate||'')}</td><td>${links}</td><td>${cn}</td>
       <td>${tick('applied',r.applied)}</td><td>${tick('emailed',r.emailed)}</td>
       <td>${tick('linkedin',r.linkedin)}</td><td>${tick('followed_up',r.followed_up)}</td>
-      <td>${r.status==='dismissed'?'':`<button class="dismiss" onclick="dismiss('${esc(r.folder)}')">dismiss</button>`}</td>
+      <td>${r.status==='generated'&&r.url?`<button class="apply" onclick="applyNow('${esc(r.folder)}','${esc(r.url)}')">apply</button> `:''}
+          ${r.dismissed?'':`<button class="dismiss" onclick="dismiss('${esc(r.folder)}')">dismiss</button>`}</td>
     </tr>`;
   }
-  const note=hid?`<p class="mut">${hid} row(s) hidden: generated, closed, dismissed,
-    ineligible and capped. Tick "show everything" to see them.</p>`:'';
-  document.getElementById('root').innerHTML=note+h+'</tbody></table>';
+  document.getElementById('root').innerHTML=h+'</tbody></table>';
+}
+function tog(set,v){set.has(v)?set.delete(v):set.add(v);load()}
+async function applyNow(folder,url){
+  // Opens the employer's form in a tab and marks the row applied. It does not fill
+  // the form in and it does not submit it; that is still the user at the keyboard.
+  window.open(url,'_blank');
+  await fetch('/api/tick',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({folder,field:'applied',value:true})});
+  load();
 }
 async function dismiss(folder){
   const reason=prompt('Why is this one out? The reason is recorded on the row.');

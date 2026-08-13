@@ -262,8 +262,16 @@ and a paste box, and submitting runs paste_jd, generate and apply_gate as backgr
 steps the row polls. THE SERVER NEVER SENDS: it generates and stages, and the user
 sends by hand.
 
-THE GATE WILL REFUSE A FRESH FOLDER, and that is correct: the cover letter is a
-scaffold until somebody writes it. The row that is refused carries the five paragraph
+The page filters on status and progress, combinable: status filters OR together
+because a row has one status, progress filters AND together, which is what makes
+"applied but not emailed" a question you can ask. Rows are numbered over the whole
+list rather than the filtered view, so a row number survives a filter change and can
+be said out loud. A dismissed row's status is the REASON it was dismissed; the word
+dismissed was doing two jobs and a capped row is not the same thing as one ruled out
+by hand. The apply button opens the employer's form in a tab and marks the row
+applied; it does not fill anything in and it does not submit.
+
+THE GATE WILL REFUSE A FOLDER WHOSE LETTER WAS EDITED DOWN, and that is correct. The row that is refused carries the five paragraph
 briefs and a box per paragraph; submitting runs the linter on the file and re-gates
 on the same scripts, so a banned word or a vocabulary superset comes back into the
 box where the sentence still is rather than as a refusal after a render. Nothing

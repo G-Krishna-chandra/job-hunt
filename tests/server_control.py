@@ -371,21 +371,43 @@ def main():
         #     reads.
         _c, body = get(base, "/api/rows")
         d = json.loads(body)
-        act = set(d["actionable"])
+        act = set(d["status_default"])
         shown = [r for r in d["rows"] if r["status"] in act]
         hidden = [r for r in d["rows"] if r["status"] not in act]
         report(results, "the default view holds only rows that can be acted on",
-               act == {"staged", "no JD", "refused"}
-               and not any(r["status"] in ("capped", "ineligible", "generated",
-                                           "closed", "dismissed") for r in shown),
-               f"{len(shown)} shown, {len(hidden)} behind the toggle")
+               act == {"generated", "staged", "refused", "no JD"}
+               and not any(r["status"] in ("capped", "ineligible", "closed")
+                           for r in shown),
+               f"{len(shown)} shown, {len(hidden)} one filter away")
 
-        # 21. and the hidden ones are still THERE, or the toggle would show nothing
-        report(results, "hidden rows are still served for the toggle",
+        # 21. and the hidden ones are still THERE, or a filter would show nothing
+        report(results, "hidden rows are still served for the filters",
                any(r["status"] == "capped" for r in hidden)
                and any(r["status"] == "ineligible" for r in hidden),
                f"{sum(1 for r in hidden if r['status']=='capped')} capped, "
                f"{sum(1 for r in hidden if r['status']=='ineligible')} ineligible")
+
+        # 21b. ROW NUMBERS ARE STABLE. They are assigned over the whole list before
+        #      any filter runs, so "row 12" survives a filter change and can be said
+        #      out loud. Numbered off the filtered view they would mean nothing.
+        ns = [r["n"] for r in d["rows"]]
+        report(results, "rows are numbered over the whole list, uniquely",
+               ns == list(range(1, len(d["rows"]) + 1)),
+               f"1..{len(ns)}, {len(set(ns))} distinct")
+
+        # 21c. every progress filter has the field it reads, or a filter silently
+        #      matches nothing
+        missing = [f for f in ("applied", "emailed", "linkedin", "followed_up",
+                               "followup_date")
+                   if any(f not in r for r in d["rows"] if r["kind"] == "folder")]
+        report(results, "every progress filter has a field to read", not missing,
+               ", ".join(missing) or ", ".join(d["progress_all"]))
+
+        # 21d. a generated row carries the URL the apply button opens
+        gen = [r for r in d["rows"] if r["status"] == "generated"]
+        report(results, "a generated row carries its apply URL",
+               bool(gen) and all(r.get("url") for r in gen),
+               f"{sum(1 for r in gen if r.get('url'))} of {len(gen)}")
 
         # 22. a pasted row leaves the pending list rather than appearing twice
         dupes = [r["folder"] for r in d["rows"]
@@ -407,6 +429,22 @@ def main():
                and "citizenship" in (rec.get("dismissed_reason") or "")
                and row["status"] not in act,
                f"status {rec.get('status')!r}")
+
+        # 23b. AND THE ROW SHOWS THE REASON, not the word dismissed. The word said
+        #      only that a row was out of the way; a capped row and one ruled out by
+        #      hand are not the same thing and must not read as the same thing.
+        report(results, "a dismissed row's status is its reason",
+               row["status"] == "the body requires US citizenship"
+               and row["dismissed"] is True,
+               f"status {row['status']!r}")
+
+        # 23c. and a dismissed row that already had a real state keeps it
+        pend = [r for r in json.loads(body)["rows"]
+                if r["kind"] == "pending" and r.get("dismissed")]
+        kept = [r for r in pend if r["status"] in ("capped", "ineligible")]
+        report(results, "a dismissed capped or ineligible row keeps that status",
+               all(r["status"] != "dismissed" for r in pend),
+               f"{len(kept)} kept their own state of {len(pend)} dismissed")
 
         # 24. and a dismissal without a reason is refused, because the reason IS it
         code, err = post(base, "/api/dismiss",
