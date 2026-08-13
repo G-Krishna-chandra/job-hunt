@@ -169,6 +169,44 @@ def _letter_paragraphs(job):
     return out
 
 
+def outstanding_why(r, today):
+    """What is still owed on this row. -> [reason], empty when nothing is.
+
+    The default view is this rather than a list of statuses, because "generated"
+    stopped meaning "to do" the moment applying and emailing became ticks: nine
+    finished applications were filling a page meant for work.
+
+    A ticked emailed box is not proof the mail arrived. Two ByteDance rows read as
+    done while three of their messages had bounced and the four verified
+    replacements sat assigned and unwritten, so a bounce on the record and a
+    contact with a route and no send date both put a row back on the list.
+    """
+    if r["kind"] == "pending":
+        # Only a row that can be pasted is outstanding. Capped and ineligible rows
+        # are accounted for, not owed: nothing the user does today changes them.
+        return ["no JD"] if r["status"] == "no JD" and not r.get("dismissed") else []
+    if r.get("dismissed"):
+        return []
+    why = []
+    if r["status"] in ("no JD", "refused", "staged"):
+        why.append(r["status"])
+    elif r["status"] == "generated":
+        if not r["applied"]:
+            why.append("not applied")
+        elif not r["emailed"] and not r["linkedin"]:
+            why.append("applied, not written to")
+    if r.get("bounced"):
+        why.append(f"{r['bounced']} address bounced")
+    if r.get("unsent"):
+        why.append(f"{r['unsent']} contact(s) not written to")
+    if r["kind"] == "folder" and not r["sendable"]:
+        why.append("no verified address")
+    if (r.get("followup_date") and not r["followed_up"]
+            and r["followup_date"] <= today):
+        why.append("follow-up due")
+    return why
+
+
 def row_status(rec, job):
     """The REASON, not the fact of being out of the way.
 
@@ -231,6 +269,10 @@ def rows():
                 if os.path.exists(v)},
             "running": job.name in RUNNING_FOLDERS,
             "dismissed": rec.get("status") in ("closed", "dismissed"),
+            "bounced": len((rec.get("outreach") or {}).get("bounced") or []),
+            "unsent": sum(1 for p in people
+                          if (p.get("email") or p.get("url"))
+                          and not p.get("sent_at")),
             "letter_words": _letter_words(job),
             "letter_paragraphs": _letter_paragraphs(job),
             "letter_wanted": (rec.get("cover_letter") or {}).get("accepted_by_form"),
@@ -261,8 +303,12 @@ def rows():
                             -(r.get("fit") or 0), r["company"], r["role"]))
     # Numbered over the WHOLE list, not the filtered view, so "row 12" means the
     # same row after a filter changes and can be said out loud in a conversation.
+    import datetime
+    today = datetime.date.today().isoformat()
     for i, r in enumerate(out, 1):
         r["n"] = i
+        r["why"] = outstanding_why(r, today)
+        r["outstanding"] = bool(r["why"])
     return out
 
 
@@ -643,7 +689,7 @@ straight to the record. This server generates and stages; it never sends.</p>
 <div id="filters"></div>
 <div id="root">loading</div>
 <script>
-let INIT=false; let DEF={},BRIEFS=[],STATUS_ALL=[],PROGRESS_ALL=[];
+let INIT=false,OUT=true; let DEF={},BRIEFS=[],STATUS_ALL=[],PROGRESS_ALL=[];
 let fStatus=new Set(), fProgress=new Set();
 // Status filters OR together: a row has one status, so asking for two means either.
 // Progress filters AND together, which is what makes "applied but not emailed" a
@@ -656,6 +702,7 @@ const PRED={
    r.followup_date<=new Date().toISOString().slice(0,10),
 };
 function matches(r){
+  if(OUT&&!r.outstanding)return false;
   if(fStatus.size&&!fStatus.has(r.status)&&!(fStatus.has('dismissed')&&r.dismissed))return false;
   for(const p of fProgress) if(!PRED[p](r)) return false;
   return true;
@@ -667,7 +714,7 @@ function pill(s){const c={'generated':'generated','no JD':'nojd','refused':'nojd
   return `<span class="pill ${c}" title="${esc(s)}">${esc(short)}</span>`}
 async function load(){
   const d=await (await fetch('/api/rows')).json(); DEF=d.defaults; BRIEFS=d.briefs||[]; STATUS_ALL=d.status_all||[]; PROGRESS_ALL=d.progress_all||[];
-  if(!fStatus.size&&!INIT){INIT=true;for(const x of (d.status_default||[]))fStatus.add(x)}
+  if(!INIT){INIT=true}
   // The eight named statuses only. A dismissal reason is free text and belongs in
   // the row, not as a filter chip per phrase; "dismissed" catches all of them
   // through the flag, whatever reason each one carries.
@@ -675,7 +722,12 @@ async function load(){
   const opts=STATUS_ALL.filter(x=>count(x)>0||fStatus.has(x));
   const rs=d.rows.filter(matches);
   document.getElementById('filters').innerHTML=
-    `<div class="grp"><b>status</b>`+opts.map(x=>
+    `<div class="grp"><b>view</b><label class="${OUT?'on':''}">
+       <input type="checkbox" ${OUT?'checked':''} onchange="OUT=this.checked;load()">
+       outstanding only</label>
+       <span class="mut">no JD, refused, not applied, not written to, unsent
+       contacts, bounced, no verified address, follow-up due</span></div>
+     <div class="grp"><b>status</b>`+opts.map(x=>
       `<label class="${fStatus.has(x)?'on':''}"><input type="checkbox" ${fStatus.has(x)?'checked':''}
         onchange="tog(fStatus,'${esc(x)}')"> ${esc(x)} <span class="mut">${count(x)}</span></label>`).join('')+
     `<a href="#" onclick="fStatus.clear();load();return false">clear</a></div>
@@ -698,6 +750,7 @@ async function load(){
       <td>${pill(r.status)}${r.running?' <span class="run">running</span>':''}</td>
       <td><div class="role">${esc(r.role)}</div><div class="mut">${esc(r.company)}</div>
           ${r.closed_reason?`<div class="mut">${esc(r.closed_reason)}</div>`:''}
+          ${(r.why||[]).length?`<div class="warn">${(r.why||[]).map(esc).join(' &middot; ')}</div>`:''}
           ${r.detail?`<div class="mut">${esc(r.detail)}</div>`:''}
           ${r.status==='no JD'&&r.url?pasteBox(r):''}
           ${r.kind==='folder'&&['staged','refused'].includes(r.status)?letterBox(r):''}
@@ -708,7 +761,7 @@ async function load(){
       <td>${esc(r.gate||'')}</td><td>${links}</td><td>${cn}</td>
       <td>${tick('applied',r.applied)}</td><td>${tick('emailed',r.emailed)}</td>
       <td>${tick('linkedin',r.linkedin)}</td><td>${tick('followed_up',r.followed_up)}</td>
-      <td>${r.status==='generated'&&r.url?`<button class="apply" onclick="applyNow('${esc(r.folder)}','${esc(r.url)}')">apply</button> `:''}
+      <td>${r.status==='generated'&&r.url&&!r.applied?`<button class="apply" onclick="applyNow('${esc(r.folder)}','${esc(r.url)}')">apply</button> `:''}
           ${r.dismissed?'':`<button class="dismiss" onclick="dismiss('${esc(r.folder)}')">dismiss</button>`}</td>
     </tr>`;
   }

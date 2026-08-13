@@ -262,7 +262,13 @@ and a paste box, and submitting runs paste_jd, generate and apply_gate as backgr
 steps the row polls. THE SERVER NEVER SENDS: it generates and stages, and the user
 sends by hand.
 
-The page filters on status and progress, combinable: status filters OR together
+The page opens on OUTSTANDING rows: no JD, refused, generated but not applied,
+applied but not written to, a contact with a route and no send date, a recorded
+bounce, no verified address, or a follow-up due. "Generated" stopped meaning "to do"
+the moment applying and emailing became ticks. A ticked emailed box is not proof the
+mail arrived, so a bounce recorded on the record puts the row back on the list.
+
+The page also filters on status and progress, combinable: status filters OR together
 because a row has one status, progress filters AND together, which is what makes
 "applied but not emailed" a question you can ask. Rows are numbered over the whole
 list rather than the filtered view, so a row number survives a filter change and can

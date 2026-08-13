@@ -380,6 +380,41 @@ def main():
                            for r in shown),
                f"{len(shown)} shown, {len(hidden)} one filter away")
 
+        # 20b. OUTSTANDING IS THE DEFAULT LENS, and a finished application is not in
+        #      it. "generated" stopped meaning "to do" the moment applying and
+        #      emailing became ticks, and nine finished rows filled a page meant for
+        #      work.
+        out = [r for r in d["rows"] if r["outstanding"]]
+        done = [r for r in d["rows"] if not r["outstanding"] and not r["dismissed"]]
+        report(results, "outstanding excludes finished and non-actionable rows",
+               all(r["why"] for r in out)
+               and not any(r["status"] in ("capped", "ineligible") for r in out)
+               and not any(r["why"] for r in done),
+               f"{len(out)} outstanding, {len(done)} finished")
+
+        # 20c. A BOUNCE PUTS A ROW BACK ON THE LIST. A ticked emailed box is not
+        #      proof the mail arrived: two rows read as done while three of their
+        #      messages had bounced and the replacements sat unwritten.
+        bounced = [r for r in d["rows"] if r.get("bounced")]
+        report(results, "a row with a recorded bounce is outstanding",
+               bool(bounced) and all(r["outstanding"] for r in bounced)
+               and all(any("bounce" in w for w in r["why"]) for r in bounced),
+               f"{len(bounced)} row(s) with a bounce, all outstanding")
+
+        # 20d. and a contact with a route and no send date does the same, which is
+        #      what catches the replacements assigned after a bounce
+        unsent = [r for r in d["rows"] if r.get("unsent")]
+        report(results, "a contact never written to keeps its row outstanding",
+               all(r["outstanding"] for r in unsent),
+               f"{len(unsent)} row(s) hold an unwritten contact")
+
+        # 20e. the apply button is gone once the row is applied
+        offered = [r for r in d["rows"] if r["status"] == "generated"
+                   and r.get("url") and not r.get("applied")]
+        report(results, "apply is offered only where applied is false",
+               not any(r.get("applied") for r in offered),
+               f"{len(offered)} row(s) still to apply to")
+
         # 21. and the hidden ones are still THERE, or a filter would show nothing
         report(results, "hidden rows are still served for the filters",
                any(r["status"] == "capped" for r in hidden)
