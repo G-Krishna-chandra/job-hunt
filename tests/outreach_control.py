@@ -61,9 +61,12 @@ def main():
     print("=" * 78)
     results = []
 
+    # application.is_done is the ONE definition of a record being out of the working
+    # set. This control kept its own copy, "status != closed", and the day dismissal
+    # was added it started demanding contacts and finished drafts from rows the user
+    # had ruled out. A second copy of a rule is a rule that will disagree with itself.
     live = [j for j in application.all_jobs()
-            if (j.read_record() or {}).get("status") != "closed"
-            and j.read_record()]
+            if j.read_record() and not application.is_done(j.read_record())]
     assigned = {j.name: ((j.read_record().get("outreach") or {})
                          .get("assigned_contacts") or []) for j in live}
     people = [p["who"] for got in assigned.values() for p in got]
