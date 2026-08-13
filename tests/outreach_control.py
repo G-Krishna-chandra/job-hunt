@@ -141,12 +141,15 @@ def main():
                 wrong.append(f"{person['who']}: got a grounded question")
             # the headline is what a recruiter recruits for. Naming it back to them
             # is the mail merge tell this template exists to avoid.
+            # The employer's own name is not "their work". Every note names the
+            # company, and a headline that repeats it, "at LPL Financial", made
+            # this fire on the word Financial. Derived from the record rather
+            # than from a hardcoded list, which went stale the moment a new
+            # employer arrived.
+            company_words = set(re.split(r"\W+", rec["company"].lower()))
             headline_words = {w for w in re.split(r"\W+",
                               (person.get("headline") or "").lower())
-                              if len(w) > 4} - {"quantbot", "bytedance", "trading",
-                                                "technologies", "gulfstream",
-                                                "aerospace", "kimley", "regions",
-                                                "sentry", "nvidia"}
+                              if len(w) > 4} - company_words
             hit = headline_words & set(re.split(r"\W+", body.lower()))
             if hit:
                 wrong.append(f"{person['who']}: names their work ({', '.join(hit)})")

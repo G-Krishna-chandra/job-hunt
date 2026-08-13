@@ -68,9 +68,27 @@ def fetch_jd(url, timeout=90, retries=3):
     return text, None
 
 
+# A posting can be closed to the user without saying a word about citizenship. Truist
+# opened a requisition to its own 2026 interns only and said outright that anyone
+# else "will not be considered"; the citizenship check read the whole page and
+# passed it, a folder was created, and a resume was cut for a role he could not be
+# considered for. Narrow on purpose: it wants a returning-intern or internal-only
+# restriction stated in those words, not any sentence containing "only".
+CLOSED_POOL = re.compile(
+    r"(?is)\b(?:open|available|limited)\s+(?:only\s+)?to\s+[^.]{0,60}?"
+    r"(?:current|former|returning|\d{4})\s+[^.]{0,30}?intern"
+    r"|\bwill\s+not\s+be\s+considered\b"
+    r"|\binternal\s+(?:candidates|applicants)\s+only\b")
+
+
 def eligibility(jd_text):
     """-> reason to drop, or None. Read from the posting, never from the title."""
     import batch
+    m = CLOSED_POOL.search(jd_text)
+    if m:
+        i = m.start()
+        context = " ".join(jd_text[max(0, i - 110):i + 130].split())
+        return f"the posting is closed to outside applicants: {context!r}"
     m = batch.CITIZENSHIP.search(jd_text)
     if m:
         # The surrounding text, not a line lookup. Looking the match up by line
@@ -124,16 +142,28 @@ def main():
         # insensitive, so ByteDance's "- AML-ARK" and "- Aml-Ark" are one directory,
         # and treating them as two let the later cohort overwrite the earlier one's
         # record while looking like a new application.
+        # COMPANY PLUS ROLE IS THE IDENTITY, and an existing record is added to,
+        # never rewritten. Age is relative to the fetch date, so the same posting
+        # comes back a day older every run; the previous version of this only
+        # skipped when the URL had ALSO changed, and a re-run of the same listing
+        # therefore overwrote a record that already carried the gate result, the
+        # resume selection, the applied and sent dates, and the outreach
+        # assignments. A fetch knows none of those. Measured: one pass over cohort
+        # 1d wiped four live applications, two of which had already been sent.
         if os.path.exists(job.record):
             existing = job.read_record()
+            seen = {"url": row["url"], "age_days": int(batch.age_days(row)),
+                    "seen_on": datetime.date.today().isoformat()}
             if existing.get("source_url") and existing["source_url"] != row["url"]:
-                existing.setdefault("duplicate_postings", []).append(
-                    {"url": row["url"], "age_days": int(batch.age_days(row))})
-                job.write_record(existing)
-                results.append((row, "duplicate", "same company and title as an "
-                                "application already generated; recorded as a repost"))
-                print(f"  DUPLICATE     {job.name[:64]}")
-                continue
+                existing.setdefault("duplicate_postings", []).append(seen)
+                detail = "same company and role, reposted under a different URL"
+            else:
+                existing.setdefault("resightings", []).append(seen)
+                detail = "same company and role as an application already generated"
+            job.write_record(existing)
+            results.append((row, "already generated", detail))
+            print(f"  ALREADY       {job.name[:64]}")
+            continue
         # The employer's own cap, enforced before a folder exists. ByteDance takes
         # two; a later cohort carrying a third would otherwise recreate what an
         # earlier decision removed, and the folder is what everything downstream
@@ -160,7 +190,8 @@ def main():
         print(f"  ok            {job.name[:64]}  ({len(text.split())} words)")
 
     print()
-    for state in ("fetched", "duplicate", "capped", "ineligible", "fetch failed"):
+    for state in ("fetched", "already generated", "capped", "ineligible",
+                  "fetch failed"):
         n = sum(1 for _r, s, _d in results if s == state)
         print(f"  {state:<14} {n}")
     out = os.path.join(ROOT, "job-content",

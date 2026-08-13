@@ -264,11 +264,23 @@ questions = "application-questions.md"
 # happen again quietly.
 # ---------------------------------------------------------------------------
 [outreach]
-# What an address's provenance may say. confirmed is a public commit author field.
-# verified is a pattern address Hunter answered valid on, with the domain NOT
-# accepting everything. guess is anything else, including accept_all, where a
-# positive answer says nothing about the person.
-verification_values = ["confirmed", "verified", "guess"]
+# What an address's provenance may say. ONLY `verified` is send-ready.
+#
+# commit-sourced  the string was in a public commit's author field. That proves it
+#                 was configured in git at commit time and nothing else: not that
+#                 the mailbox exists, not that it still routes, not that the person
+#                 still works there. Three addresses carrying the old `confirmed`
+#                 label bounced with "address not found", and all three answered
+#                 invalid when finally asked, so the label was claiming deliverability
+#                 it had never checked.
+# verified        Hunter answered valid AND the domain does not accept everything.
+#                 This is the only value that may be presented as send-ready, and it
+#                 is required whatever the address's provenance was.
+# guess           anything unproved, including accept_all, where a positive answer
+#                 says nothing about the person.
+# dead            checked and refused. Kept rather than deleted so the same address
+#                 is not rediscovered and retried next month.
+verification_values = ["commit-sourced", "verified", "guess", "dead"]
 # The generated messages, which is where unclear writing actually costs something.
 # The guidance prose around them is full of pronouns with good antecedents in the
 # surrounding paragraphs and nobody copies it into an inbox.

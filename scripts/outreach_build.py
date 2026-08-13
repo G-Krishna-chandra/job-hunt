@@ -126,7 +126,16 @@ def assign_contacts(company, entries, people, per_app=3):
     engineer and a university relations contact fail in different ways, so three
     engineers is one bet placed three times.
     """
-    pool = [as_contact(p) for p in people]
+    # A dead address with no profile behind it is not a contact, it is a record that
+    # this person cannot be reached. Kept in the file so the address is not
+    # rediscovered next month, kept OUT of the pool so it is never assigned again.
+    pool = [c for c in (as_contact(p) for p in people)
+            if c.get("url") or c.get("verification") != "dead"]
+    unreachable = [p["name"] for p in people
+                   if not p.get("url") and p.get("verification") == "dead"]
+    if unreachable:
+        print(f"      {len(unreachable)} unreachable at {company}, address dead and no "
+              f"profile: {', '.join(unreachable)}")
     out = {job.name: [] for _row, job in entries}
     spent = set()
 
@@ -142,7 +151,7 @@ def assign_contacts(company, entries, people, per_app=3):
         i, person = min(free, key=lambda ip: (
             0 if ip[1].get("identification") == "strong" else 1,
             -relevance(ip[1], role),
-            {"confirmed": 0, "verified": 1}.get(ip[1].get("verification"), 2),
+            {"verified": 0, "commit-sourced": 1}.get(ip[1].get("verification"), 2),
             ip[0]))
         spent.add(i)
         return person

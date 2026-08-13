@@ -194,7 +194,7 @@ def applied_line(company, role):
     return f"I applied for the {plain_title(role)} {kind} at {company} this week."
 
 
-def with_evidence(head, closing, hook, cap):
+def with_evidence(head, closing, hook, cap, closing_without_evidence=None):
     """Assemble a note that ends on the closing, whatever else has to go.
 
     THE CLOSING IS BUDGETED FIRST. Assembling front to back spent the cap on the
@@ -204,13 +204,22 @@ def with_evidence(head, closing, hook, cap):
     left, and the long form gives way to the short one before it gives way to
     nothing.
     """
-    room = cap - len(closing) - 1
+    # The closing is chosen by what the note ENDS UP SAYING, not by which branch
+    # produced it. "I can send the numbers" is only true if a number survived, and
+    # two things can remove one: the cap dropping the evidence sentence, and an
+    # evidence sentence that carries no figure in the first place. Both were live,
+    # and unstated-antecedent caught both.
+    fallback = closing_without_evidence or closing
     for evidence in (hook["note"], hook["short_note"], None):
-        parts = head + ([evidence] if evidence else [])
-        out = assemble(parts, room)
-        if evidence is None or evidence in out:
-            return f"{out} {closing}".strip()
-    return f"{assemble(head, room)} {closing}".strip()
+        for close in (closing, fallback):
+            room = cap - len(close) - 1
+            out = assemble(head + ([evidence] if evidence else []), room)
+            if evidence is not None and evidence not in out:
+                continue
+            if close is closing and not re.search(r"\d", out):
+                continue                      # nothing for "the numbers" to mean
+            return f"{out} {close}".strip()
+    return f"{assemble(head, cap - len(fallback) - 1)} {fallback}".strip()
 
 
 def engineer_note(company, role, person, hook, cap=NOTE_CAP):
@@ -230,8 +239,8 @@ def engineer_note(company, role, person, hook, cap=NOTE_CAP):
     head = [f"Hi {first_name(person)}, your profile came up while I was reading "
             f"about {mention}.",
             applied_line(company, role)]
-    return with_evidence(head, "I can send the numbers if they are useful.",
-                         hook, cap)
+    return with_evidence(head, "I can send the numbers if they are useful.", hook,
+                         cap, "I can send a link to the project if that is useful.")
 
 
 def recruiter_note(company, role, person, hook, cap=NOTE_CAP):
@@ -351,7 +360,10 @@ def build_message(company, role, person, hook):
             f"({len(note)} of {NOTE_CAP} char cap)", note, False)
 
 
-SEND_READY = ("confirmed", "verified")
+# ONLY a Hunter-verified address. A commit author field proves a string was
+# configured in git, not that the mailbox exists now; three addresses that carried
+# the old label bounced, and a bounce costs sender reputation on every later send.
+SEND_READY = ("verified",)
 
 
 def render(job, record):

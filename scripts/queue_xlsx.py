@@ -150,8 +150,8 @@ def collect(cfg):
                     "Channel": person.get("channel", ""),
                     "Reach at": reach,
                     "Status": ("send-ready" if person.get("channel") != "email"
-                               or person.get("verification") in
-                               ("confirmed", "verified") else "guess, verify first"),
+                               or person.get("verification") == "verified"
+                               else "not verified, do not send"),
                     "Identification": person.get("identification", ""),
                     "Assigned to": rec.get("role", ""),
                     "Draft": job.outreach,

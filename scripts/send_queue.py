@@ -83,7 +83,7 @@ def main():
             rows.append({"score": score, "why": why, "job": job, "rec": r, "a": a})
     rows.sort(key=lambda t: (-t["score"], t["rec"].get("company", "")))
 
-    ready = ("confirmed", "verified")
+    ready = ("verified",)      # a commit author field is provenance, not a mailbox
     email_rows = [t for t in rows if t["a"].get("channel") == "email"
                   and t["a"].get("verification") in ready]
     guess_rows = [t for t in rows if t["a"].get("channel") == "email"
