@@ -244,7 +244,11 @@ def recruiter_note(company, role, person, hook, cap=NOTE_CAP):
     """
     head = [f"Hi {first_name(person)}, {applied_line(company, role)}",
             hook["recruiter_line"]]
-    closing = "If a copy in your inbox is easier than the portal, I can send one."
+    # "a copy ... I can send one" never said a copy of WHAT. The reader had to infer
+    # resume from context, and a sentence whose object has to be guessed is not an
+    # offer. Both halves name the thing now.
+    closing = ("I can send my resume over directly rather than leaving it in the "
+               "portal.")
     room = cap - len(closing) - 1
     return f"{assemble(head, room)} {closing}".strip()
 
@@ -271,8 +275,8 @@ def recruiter_email(company, role, person, hook):
         f"\n"
         f"{hook['recruiter_line']}\n"
         f"\n"
-        f"Who is running hiring for this one on your side? I can send a resume "
-        f"straight over.\n"
+        f"Who is running hiring for this req on your side? I can send my resume "
+        f"to the right person.\n"
         f"\n"
         f"Your Full Name\n"
         f"you@example.edu\n"

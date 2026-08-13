@@ -789,6 +789,132 @@ def check_followup_window(root, cfg):
     return findings
 
 
+def _require_config(cfg, section, key, rule_id):
+    """A check whose config is missing returns nothing and passes everything.
+
+    contact-verification sat enforced for a phase with no [outreach] section in the
+    canonical config, so it fired on its own fixture, which supplies one, and never
+    once on the repo. A rule that cannot fail is the thing this repo exists to stop,
+    so a missing section is now an error rather than an empty result. Fixture configs
+    are partial by design, so the demand is made of the canonical config only.
+    """
+    value = (cfg.get(section) or {}).get(key)
+    if value:
+        return value
+    if cfg.get("_path") == os.path.join(ROOT, CONFIG_NAME):
+        raise LinterError(
+            f"{rule_id} is enforced but [{section}] {key} is missing from "
+            f"{CONFIG_NAME}, so the check would pass everything silently")
+    return None
+
+
+# Pro-forms that stand in for a thing rather than a person, and the verbs that
+# introduce one. "I can send one" is grammatical and empty: the reader has to guess
+# what one is, and the guess was "resume" only because nothing else fits.
+OFFER_VERB_RE = r"(?:send|share|forward|attach|pass\s+along|pass\s+on)"
+PROFORM_RE = r"(?:one|it|them|another|the\s+same)"
+# Words that CAN be an antecedent. Deliberately the things the user actually offers,
+# rather than every noun in English: a list of everything would make the check pass
+# on any sentence with a noun in it, which is no check at all.
+ANTECEDENT_NOUNS = (
+    "resume", "cv", "repo", "repository", "code", "link", "letter", "application",
+    "numbers", "benchmark", "results", "figures", "write-up", "writeup", "notes",
+    "portfolio", "transcript", "project",
+)
+# "question" is deliberately NOT an antecedent. Every engineer email carries the
+# word in its subject line, so accepting it would have let the subject supply an
+# antecedent for a pronoun four paragraphs down, which is how this check first
+# passed the fixture built to break it.
+# Definite noun phrases that point at a measurement. If no measurement was stated,
+# they point at nothing. This is the shape the 300 character cap produces when it
+# drops the evidence sentence and leaves the closing behind.
+MEASURE_PHRASES = ("the numbers", "the figures", "the results")
+
+
+def _message_blocks(path):
+    """The generated messages in an outreach draft. -> [(text, first line number)]
+
+    Only the messages. The guidance prose around them is full of pronouns with
+    perfectly good antecedents in the surrounding paragraphs, and a reader is not
+    copying that into an inbox.
+    """
+    lines = read_lines(path)
+    blocks, buf, start, fenced = [], [], 0, False
+    for i, line in enumerate(lines, 1):
+        if line.strip().startswith("```"):
+            if fenced:
+                blocks.append(("\n".join(buf), start))
+                buf, fenced = [], False
+            else:
+                fenced, buf, start = True, [], i + 1
+            continue
+        if fenced:
+            buf.append(line)
+    # A LinkedIn note is a bare paragraph under its own heading.
+    for i, line in enumerate(lines, 1):
+        if re.match(r"^##+\s+LinkedIn .*\bchar cap\)", line.strip()):
+            for j in range(i, min(i + 4, len(lines))):
+                if lines[j].strip():
+                    blocks.append((lines[j], j + 1))
+                    break
+    return blocks
+
+
+def check_unstated_antecedent(root, cfg):
+    """A generated message never says "one" or "a copy" without saying of what.
+
+    This is not an AI tell, so the humanizer pass will not catch it; it is ordinary
+    unclear writing, and it survived three rewrites of the recruiter note. "If a copy
+    in your inbox is easier than the portal, I can send one" made the reader work out
+    that a copy meant a resume, and an offer whose object has to be inferred is a
+    weaker offer than no offer.
+
+    Bounded on purpose. It reads the messages rather than the guidance around them,
+    it knows one list of things the user actually offers rather than pretending to
+    resolve reference in general, and it asks only whether a candidate antecedent
+    appears EARLIER IN THE SAME MESSAGE. It cannot tell a good antecedent from a bad
+    one; it can tell the absence of any.
+    """
+    glob_pat = _require_config(cfg, "outreach", "message_glob", "unstated-antecedent")
+    if not glob_pat:
+        return []
+    findings = []
+    for path in sorted(glob.glob(os.path.join(root, glob_pat))):
+        for text, first_line in _message_blocks(path):
+            low = text.lower()
+
+            def line_of(offset):
+                return first_line + low[:offset].count("\n")
+
+            def has_antecedent(before):
+                return any(n in before for n in ANTECEDENT_NOUNS)
+
+            for m in re.finditer(
+                    rf"\b{OFFER_VERB_RE}\b(?:\s+\w+){{0,2}}?\s+\b{PROFORM_RE}\b", low):
+                if not has_antecedent(low[:m.start()]):
+                    findings.append(Finding(
+                        "unstated-antecedent", path, line_of(m.start()), 1,
+                        f'"{m.group(0).strip()}" offers something the message never '
+                        f"names; say what is being sent",
+                    ))
+            for m in re.finditer(r"\b(?:a|the)\s+copy\b(?!\s+of)", low):
+                if not has_antecedent(low[:m.start()]):
+                    findings.append(Finding(
+                        "unstated-antecedent", path, line_of(m.start()), 1,
+                        '"a copy" with nothing earlier for it to be a copy OF; name '
+                        "the document",
+                    ))
+            for phrase in MEASURE_PHRASES:
+                for m in re.finditer(re.escape(phrase), low):
+                    if not re.search(r"\d", low[:m.start()]):
+                        findings.append(Finding(
+                            "unstated-antecedent", path, line_of(m.start()), 1,
+                            f'"{phrase}" points at a measurement this message never '
+                            f"states; the evidence sentence was dropped",
+                        ))
+    return findings
+
+
 def check_contact_verification(root, cfg):
     """Every outreach target records where its address came from.
 
@@ -798,7 +924,8 @@ def check_contact_verification(root, cfg):
     field is required rather than optional, and its value has to be one this repo
     knows how to read.
     """
-    allowed_values = cfg.get("outreach", {}).get("verification_values")
+    allowed_values = _require_config(cfg, "outreach", "verification_values",
+                                     "contact-verification")
     if not allowed_values:
         return []
     findings = []
@@ -806,7 +933,12 @@ def check_contact_verification(root, cfg):
         data = _load_yaml(path)
         lines = read_lines(path)
         for target in (data.get("outreach") or {}).get("targets", []) or []:
-            name = target.get("name") or target.get("email") or "?"
+            # A LinkedIn contact has no address, so there is nothing to label. The
+            # rule is about an address being mistaken for a checked one.
+            if not target.get("email"):
+                continue
+            name = (target.get("name") or target.get("who")
+                    or target.get("email") or "?")
             value = target.get("verification")
             lineno = next((i for i, l in enumerate(lines, 1) if name in l), 1)
             if not value:
@@ -1158,7 +1290,7 @@ IMPLEMENTED = {
     "tex-markup-shorthand",
     "stale-citation", "reframe-vocabulary", "cover-letter-length",
     "skill-provenance", "followup-window", "contact-verification",
-    "letter-resume-consistency", "acronym-expansion",
+    "letter-resume-consistency", "acronym-expansion", "unstated-antecedent",
 }
 
 
@@ -1223,6 +1355,7 @@ def lint(root, cfg, paths=None):
     findings += check_contact_verification(root, cfg)
     findings += check_letter_resume_consistency(root, cfg)
     findings += check_acronym_expansion(root, cfg)
+    findings += check_unstated_antecedent(root, cfg)
     findings += check_citations(root, cfg)
     for pdf in _pipeline_pdfs(root, cfg):
         findings += check_pdf(pdf, cfg)

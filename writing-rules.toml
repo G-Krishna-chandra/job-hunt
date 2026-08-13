@@ -256,6 +256,24 @@ questions = "application-questions.md"
 # A company absent from the table has no known cap. default_cap = 0 means unlimited
 # rather than zero: an unstated limit is not a limit of none.
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# OUTREACH. Two rules read this section, and BOTH of them return nothing without
+# it. contact-verification sat enforced for a phase with no section here at all:
+# it fired on its own fixture, which supplies one, and never once on the repo.
+# A missing section is now an error rather than an empty result, so that cannot
+# happen again quietly.
+# ---------------------------------------------------------------------------
+[outreach]
+# What an address's provenance may say. confirmed is a public commit author field.
+# verified is a pattern address Hunter answered valid on, with the domain NOT
+# accepting everything. guess is anything else, including accept_all, where a
+# positive answer says nothing about the person.
+verification_values = ["confirmed", "verified", "guess"]
+# The generated messages, which is where unclear writing actually costs something.
+# The guidance prose around them is full of pronouns with good antecedents in the
+# surrounding paragraphs and nobody copies it into an inbox.
+message_glob = "job-content/*/outreach.md"
+
 [applications]
 default_cap = 0
 
@@ -556,6 +574,15 @@ sources = [
   { note = "measured, not stated: two cohort 0d letters called the team Applied Machine Learning Ark where the posting says Data-AML-Engine Orchestration" },
 ]
 note = "Unless the expansion appears in the posting too. reframe-vocabulary caught the live case BY ACCIDENT and the accident is measurable: it fired only because \"applied\" and \"ark\" appear in no vocabulary source, and against the same posting \"Advanced Machine Learning\", \"Automated Machine Learning\", and \"Adaptive Model Layer\" all pass it clean because every word in them appears somewhere. So the class was uncovered and one novel token tripped a check. Three or more letters only: two letter acronyms match any pair of consecutive capitalised words and the false positive rate is not worth it, while the fabrication risk lives in the longer internal ones."
+
+[[rules]]
+id = "unstated-antecedent"
+status = "enforced"
+title = "A generated message never offers something it has not named"
+sources = [
+  { note = "measured, not stated: the recruiter note read \"If a copy in your inbox is easier than the portal, I can send one\" through three rewrites, and never once said a copy of what" },
+]
+note = "Not an AI tell, so the humanizer pass does not look for it; ordinary unclear writing that survives review because the reader supplies the missing word without noticing. Bounded on purpose: it reads the message blocks rather than the guidance around them, it knows one list of things the user actually offers rather than pretending to resolve reference in general, and it asks only whether a candidate antecedent appears earlier in the SAME message. It cannot tell a good antecedent from a bad one. It can tell the absence of any. The measurement phrases are the third class and catch the note cap dropping an evidence sentence and leaving \"I can send the numbers\" pointing at nothing."
 
 [[rules]]
 id = "letter-resume-consistency"

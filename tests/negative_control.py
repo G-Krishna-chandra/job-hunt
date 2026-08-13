@@ -70,6 +70,13 @@ CONTROLS = {
     # phrase the posting never writes; line 4 uses an expansion the posting DOES
     # write and must not fire
     "acronym-expansion":    [(["--root", f"{FIX}/acronym"], 3)],
+    # Three classes, one fixture each, and every fixture also holds a message that
+    # must NOT fire. line 10 of proform says "send it" with resume stated before it;
+    # line 10 of copy says "a copy OF my resume"; line 5 of measure states the
+    # measurement the numbers refer to.
+    "unstated-antecedent":  [(["--root", f"{FIX}/antecedent_proform"], 22),
+                             (["--root", f"{FIX}/antecedent_copy"], 22),
+                             (["--root", f"{FIX}/antecedent_measure"], 9)],
     "skill-provenance":     [(["--root", f"{FIX}/skill_provenance"], 3)],
     "cover-letter-length":  [(["--root", f"{FIX}/cover_letter_length"], 1)],
 }
