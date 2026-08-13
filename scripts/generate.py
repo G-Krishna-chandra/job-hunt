@@ -7,10 +7,10 @@ Generate the mechanical artifacts for one already fetched job folder.
         --coursework "Data Structures & Algorithms, ..."
 
 Runs skill selection against the posting, cuts and writes the resume, builds the
-question sheet, scaffolds the cover letter, and writes the outreach draft. It does
-NOT write the letter's prose and it does NOT gate: the first needs judgment and the
-second is a separate step by design, so that nothing here can present its own output
-as checked.
+question sheet, DRAFTS the cover letter from the entries the cut kept, and writes the
+outreach draft. It does NOT gate: that is a separate step by design, so nothing here
+can present its own output as checked. The letter it writes is a draft to edit on the
+queue page, not a finished one.
 
 Identical cuts are reused rather than re-derived. Two postings that classify the same
 way produce the same resume, and manufacturing a difference to look tailored is
@@ -96,8 +96,17 @@ def main():
     if accepted is False:
         if os.path.exists(job.cover_tex):
             os.remove(job.cover_tex)
-    elif not os.path.exists(job.cover_tex):
-        cover_letter.scaffold(job, addressee=args.addressee or None)
+    else:
+        if not os.path.exists(job.cover_tex):
+            cover_letter.scaffold(job, addressee=args.addressee or None)
+        # A DRAFT, not a skeleton. Leaving a scaffold behind means every folder
+        # arrives at the gate refused and waits for prose, which is fine for one
+        # folder and useless for twelve. The draft is assembled from the master's
+        # own bullets for the entries THIS cut kept, so it cannot claim anything the
+        # resume does not, and it is a draft: it goes in the queue page's boxes to
+        # be edited. A letter that already has words in it is never overwritten.
+        if cover_letter.word_count(job.cover_tex) < cover_letter.SCAFFOLD_FLOOR:
+            cover_letter.write_body(job, cover_letter.draft_paragraphs(job))
 
     record = job.read_record()
     record.setdefault("resume", {})
@@ -114,7 +123,10 @@ def main():
     run([os.path.join(ROOT, "scripts", "outreach.py"), "--job", args.job])
     print(f"{job.name}")
     print(f"    cut sha {record['resume']['cut_sha']}  keep {keep_arg}")
-    print(f"    letter  {'scaffolded, prose still to write' if cover_letter.word_count(job.cover_tex) < 60 else 'written'}")
+    words = (cover_letter.word_count(job.cover_tex)
+             if os.path.exists(job.cover_tex) else 0)
+    print(f"    letter  " + ("none, the form does not take one" if not words
+                             else f"drafted, {words} words, edit on `make queue`"))
     return 0
 
 

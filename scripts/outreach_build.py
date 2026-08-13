@@ -205,7 +205,7 @@ def main():
     by_company = {}
     for job in application.all_jobs():
         rec = job.read_record()
-        if not rec or rec.get("status") == "closed":
+        if not rec or application.is_done(rec):
             continue
         by_company.setdefault(rec.get("company"), []).append(
             ({"title": rec.get("role")}, job))

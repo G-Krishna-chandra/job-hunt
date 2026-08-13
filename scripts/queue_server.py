@@ -87,6 +87,7 @@ def rebuild_pending():
     import glob
     import application
     rows, seen = [], set()
+    was = {r["folder"].lower(): r for r in load_pending()}
     for path in sorted(glob.glob(os.path.join(ROOT, "job-content",
                                               "_cohort-*d-fetch.json"))):
         cohort = os.path.basename(path).split("-")[1].rstrip("d")
@@ -100,10 +101,18 @@ def rebuild_pending():
             if key in seen:
                 continue
             seen.add(key)
-            rows.append({"company": row["company"], "title": row["title"],
-                         "url": row["url"], "state": row["state"],
-                         "detail": row["detail"], "cohort": int(cohort),
-                         "folder": job.name})
+            entry = {"company": row["company"], "title": row["title"],
+                     "url": row["url"], "state": row["state"],
+                     "detail": row["detail"], "cohort": int(cohort),
+                     "folder": job.name}
+            # A dismissal is a decision, and a rebuild reads the cohort logs, which
+            # know nothing about it. Carry it across or every rebuild resurrects
+            # every row the user has already ruled out.
+            prior = was.get(key) or {}
+            if prior.get("dismissed"):
+                entry["dismissed"] = True
+                entry["dismissed_reason"] = prior.get("dismissed_reason")
+            rows.append(entry)
     with open(PENDING, "w", encoding="utf-8") as f:
         json.dump(rows, f, indent=2)
         f.write("\n")
@@ -128,14 +137,40 @@ def _letter_words(job):
         return 0
 
 
+# What the user can act on today. Everything else is behind the toggle, because a
+# page worked from daily should open on the work rather than on the archive.
+ACTIONABLE = ("staged", "no JD", "refused")
+
+
+def _letter_paragraphs(job):
+    """What is in the letter's body now, split back into boxes. The page edits what
+    generate drafted rather than opening five empty fields."""
+    import re
+    import cover_letter
+    if not os.path.exists(job.cover_tex):
+        return []
+    text = open(job.cover_tex, encoding="utf-8").read()
+    m = re.search(re.escape(cover_letter.BODY_START) + r"(.*?)"
+                  + re.escape(cover_letter.BODY_END), text, re.S)
+    if not m:
+        return []
+    out = []
+    for block in re.findall(r"\\begin\{onecolentry\}(.*?)\\end\{onecolentry\}",
+                            m.group(1), re.S):
+        out.append(re.sub(r"\s+", " ", block).strip())
+    return out
+
+
 def row_status(rec, job):
-    if rec.get("status") == "closed":
-        return "closed"
+    st = rec.get("status")
+    if st in ("closed", "dismissed"):
+        return st
     if not os.path.exists(job.jd):
         return "no JD"
-    if (rec.get("gate") or {}).get("result") == "passed":
+    gate = (rec.get("gate") or {}).get("result")
+    if gate == "passed":
         return "generated"
-    return "staged"
+    return "refused" if gate == "refused" else "staged"
 
 
 def rows():
@@ -154,7 +189,7 @@ def rows():
             "kind": "folder", "folder": job.name,
             "company": rec.get("company", ""), "role": rec.get("role", ""),
             "status": row_status(rec, job),
-            "closed_reason": rec.get("closed_reason"),
+            "closed_reason": rec.get("closed_reason") or rec.get("dismissed_reason"),
             "cohort": (rec.get("listing") or {}).get("age_days_at_fetch"),
             "fit": fit, "fit_why": why,
             "pages": res.get("pages"), "fill": res.get("fill"),
@@ -179,14 +214,25 @@ def rows():
                 if os.path.exists(v)},
             "running": job.name in RUNNING_FOLDERS,
             "letter_words": _letter_words(job),
+            "letter_paragraphs": _letter_paragraphs(job),
             "letter_wanted": (rec.get("cover_letter") or {}).get("accepted_by_form"),
         })
+    have = {j.name.lower() for j in application.all_jobs()
+            if os.path.exists(j.record)}
     for p in load_pending():
+        # A pasted row has a folder now. _pending.json is only pruned on rebuild,
+        # so without this the row the user just generated is still offered for
+        # pasting, under both statuses at once.
+        if p["folder"].lower() in have:
+            continue
         out.append({
             "kind": "pending", "folder": p["folder"], "company": p["company"],
-            "role": p["title"], "status": {"fetch failed": "no JD"}.get(
-                p["state"], p["state"]),
-            "detail": p.get("detail", ""), "cohort": p.get("cohort"),
+            "role": p["title"],
+            "status": "dismissed" if p.get("dismissed") else
+                      {"fetch failed": "no JD"}.get(p["state"], p["state"]),
+            "detail": p.get("detail", "") if not p.get("dismissed")
+                      else (p.get("dismissed_reason") or p.get("detail", "")),
+            "cohort": p.get("cohort"),
             "url": p.get("url", ""), "fit": None, "contacts": 0, "verified": 0,
             "sendable": 0, "files": {}, "running": p["folder"] in RUNNING_FOLDERS,
         })
@@ -268,6 +314,37 @@ def run_pipeline(jid, p):
 # --------------------------------------------------------------------------
 # http
 # --------------------------------------------------------------------------
+
+def dismiss(folder, reason):
+    """Rule a posting out, with the reason, and keep the record.
+
+    The case this exists for is a hard stop the filter could not see: a citizenship
+    line in the body of a posting nobody could fetch until it was pasted. Deleting
+    the folder would only mean the next cohort run rediscovers it, so the row stays
+    with its reason and leaves the working set.
+    """
+    import application
+    if not reason.strip():
+        raise ValueError("a dismissal needs a reason; that is the whole point of it")
+    job = application.Job(folder)
+    if os.path.exists(job.record):
+        def mutate(d):
+            d["status"] = "dismissed"
+            d["dismissed_reason"] = reason.strip()
+            d.setdefault("outreach", {})["assigned_contacts"] = []
+            d["outreach"]["targets"] = []
+        return job.update_record(mutate)
+    rows = load_pending()
+    hit = next((r for r in rows if r["folder"] == folder), None)
+    if hit is None:
+        raise ValueError(f"{folder!r} is neither a record nor a pending row")
+    hit["dismissed"] = True
+    hit["dismissed_reason"] = reason.strip()
+    with open(PENDING, "w", encoding="utf-8") as f:
+        json.dump(rows, f, indent=2)
+        f.write("\n")
+    return hit
+
 
 def write_letter(payload):
     """Put a written letter into a folder, lint it, and re-gate. -> (code, body)
@@ -417,7 +494,8 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == "/api/rows":
             import cover_letter
             return self._send(200, {"rows": rows(), "defaults": DEFAULTS,
-                                    "briefs": cover_letter.PARAGRAPH_BRIEFS})
+                                    "briefs": cover_letter.PARAGRAPH_BRIEFS,
+                                    "actionable": list(ACTIONABLE)})
         if parts.path == "/api/queue":
             import send_queue
             return self._send(200, send_queue.batches())
@@ -451,6 +529,12 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == "/api/tick":
             try:
                 tick(payload["folder"], payload["field"], bool(payload["value"]))
+            except (ValueError, KeyError) as exc:
+                return self._send(409, {"error": str(exc)})
+            return self._send(200, {"ok": True})
+        if parts.path == "/api/dismiss":
+            try:
+                dismiss(payload["folder"], payload.get("reason") or "")
             except (ValueError, KeyError) as exc:
                 return self._send(409, {"error": str(exc)})
             return self._send(200, {"ok": True})
@@ -502,6 +586,10 @@ input[type=text]{width:100%;font:12px ui-monospace,Menlo,monospace}
 nav{margin:0 0 12px}nav button{background:none;border:1px solid var(--line);color:var(--mut);
 padding:4px 10px;margin-right:4px;border-radius:4px}
 nav button.on{color:var(--fg);border-color:var(--fg)}
+#showall{color:var(--mut);margin-left:10px}
+tr.done td{opacity:.55}
+.dismiss{background:none;border:1px solid var(--line);color:var(--mut);
+padding:1px 6px;border-radius:4px;font-size:11px}
 h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);
 margin:18px 0 6px}
 .day{margin:14px 0 4px;font-weight:600}
@@ -515,18 +603,21 @@ straight to the record. This server generates and stages; it never sends.</p>
   <button data-tab="apps" class="on" onclick="go('apps')">applications</button>
   <button data-tab="send" onclick="go('send')">send queue</button>
   <button data-tab="track" onclick="go('track')">tracker</button>
+  <label id="showall"><input type="checkbox" onchange="ALL=this.checked;load()"> show
+    everything (generated, closed, dismissed, ineligible, capped)</label>
 </nav>
 <div id="root">loading</div>
 <script>
-let DEF={},BRIEFS=[];
+let DEF={},BRIEFS=[],ACT=[],ALL=false;
 function esc(s){return (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 function pill(s){const c={'generated':'generated','no JD':'nojd','ineligible':'ineligible','capped':'capped','closed':'closed'}[s]||'';return `<span class="pill ${c}">${esc(s)}</span>`}
 async function load(){
-  const d=await (await fetch('/api/rows')).json(); DEF=d.defaults; BRIEFS=d.briefs||[];
-  const rs=d.rows;
+  const d=await (await fetch('/api/rows')).json(); DEF=d.defaults; BRIEFS=d.briefs||[]; ACT=d.actionable||[];
+  const rs=d.rows.filter(r=>ALL||ACT.includes(r.status));
+  const hid=d.rows.length-rs.length;
   let h=`<table><thead><tr><th>status</th><th>role</th><th>coh</th><th>fit</th>
   <th>pages/fill</th><th>gate</th><th>files</th><th>contacts</th>
-  <th>applied</th><th>emailed</th><th>li</th><th>f/u</th></tr></thead><tbody>`;
+  <th>applied</th><th>emailed</th><th>li</th><th>f/u</th><th></th></tr></thead><tbody>`;
   for(const r of rs){
     const f=r.files||{};
     const links=Object.keys(f).map(k=>`<a href="/file?path=${encodeURIComponent(f[k])}" target="_blank">${k}</a>`).join(' ');
@@ -539,7 +630,7 @@ async function load(){
           ${r.closed_reason?`<div class="mut">${esc(r.closed_reason)}</div>`:''}
           ${r.detail?`<div class="mut">${esc(r.detail)}</div>`:''}
           ${r.status==='no JD'&&r.url?pasteBox(r):''}
-          ${r.kind==='folder'&&r.status==='staged'?letterBox(r):''}
+          ${r.kind==='folder'&&['staged','refused'].includes(r.status)?letterBox(r):''}
           ${r.letter_words===-1&&r.kind==='folder'?'<div class="mut">no letter: the form does not take one</div>':''}
           <div class="err" id="err-${esc(r.folder)}"></div></td>
       <td>${r.cohort==null?'':r.cohort+'d'}</td><td>${r.fit==null?'':r.fit}</td>
@@ -547,9 +638,20 @@ async function load(){
       <td>${esc(r.gate||'')}</td><td>${links}</td><td>${cn}</td>
       <td>${tick('applied',r.applied)}</td><td>${tick('emailed',r.emailed)}</td>
       <td>${tick('linkedin',r.linkedin)}</td><td>${tick('followed_up',r.followed_up)}</td>
+      <td>${r.status==='dismissed'?'':`<button class="dismiss" onclick="dismiss('${esc(r.folder)}')">dismiss</button>`}</td>
     </tr>`;
   }
-  document.getElementById('root').innerHTML=h+'</tbody></table>';
+  const note=hid?`<p class="mut">${hid} row(s) hidden: generated, closed, dismissed,
+    ineligible and capped. Tick "show everything" to see them.</p>`:'';
+  document.getElementById('root').innerHTML=note+h+'</tbody></table>';
+}
+async function dismiss(folder){
+  const reason=prompt('Why is this one out? The reason is recorded on the row.');
+  if(!reason||!reason.trim())return;
+  const res=await fetch('/api/dismiss',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({folder,reason})});
+  if(!res.ok){const e=await res.json();alert(e.error);return}
+  load();
 }
 function pasteBox(r){
   return `<div class="paste">
@@ -566,12 +668,12 @@ function pasteBox(r){
 function letterBox(r){
   const w=r.letter_words||0;
   return `<div class="paste">
-   <b>the letter is what the gate is waiting for</b>
-   <div class="mut">body is ${w} words; it has to land between 250 and 350.
-     Write the five paragraphs and submit: this lints the file and re-gates the
-     folder. Nothing is generated for you, and nothing is sent.</div>
+   <b>edit the drafted letter</b>
+   <div class="mut">generate wrote a ${w} word draft from the entries this cut kept.
+     Edit it and submit: this lints the file and re-gates the folder. Leave a box
+     empty to drop that paragraph. Nothing is sent.</div>
    ${BRIEFS.map((b,i)=>`<div class="mut">${i+1}. ${esc(b)}</div>
-     <textarea id="p${i}-${esc(r.folder)}"></textarea>`).join('')}
+     <textarea id="p${i}-${esc(r.folder)}">${esc((r.letter_paragraphs||[])[i]||'')}</textarea>`).join('')}
    <button onclick="submitLetter('${esc(r.folder)}')">lint and gate</button>
    <div id="lerr-${esc(r.folder)}"></div>
   </div>`;

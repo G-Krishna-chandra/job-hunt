@@ -160,6 +160,17 @@ class Job:
             return data
 
 
+# A record is out of the working set when it is closed (applied elsewhere, taken
+# down) or dismissed (the user read the posting and ruled it out). Both keep their
+# record: the reason is the point, and a folder deleted is a folder rediscovered by
+# the next cohort run.
+DONE = ("closed", "dismissed")
+
+
+def is_done(rec):
+    return (rec or {}).get("status") in DONE
+
+
 def all_jobs(cfg=None):
     cfg = cfg or load_config()
     root = os.path.join(ROOT, cfg.get("job_folder", {}).get("root", "job-content"))
@@ -192,7 +203,7 @@ def company_folders(company, cfg=None, exclude=None):
         if job.name == exclude:
             continue
         rec = job.read_record()
-        if not rec or rec.get("status") == "closed":
+        if not rec or is_done(rec):
             continue
         if (rec.get("company") or "").strip().lower() == (company or "").strip().lower():
             out.append(job.name)

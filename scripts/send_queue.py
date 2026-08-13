@@ -81,7 +81,7 @@ def batches(daily=None, weekly=None):
     email, linkedin, unproved = [], [], []
     for job in application.all_jobs():
         rec = job.read_record()
-        if not rec or rec.get("status") == "closed":
+        if not rec or application.is_done(rec):
             continue
         if (rec.get("gate") or {}).get("result") != "passed":
             continue

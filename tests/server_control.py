@@ -366,7 +366,57 @@ def main():
                code == 409 and "not assigned" in err.get("error", ""),
                f"HTTP {code}")
 
-        # 20. an unknown field is refused rather than silently written
+        # 20. THE DEFAULT VIEW IS WORK, not archive. A page worked from daily that
+        #     opens on seven capped rows and six ineligible ones is a page nobody
+        #     reads.
+        _c, body = get(base, "/api/rows")
+        d = json.loads(body)
+        act = set(d["actionable"])
+        shown = [r for r in d["rows"] if r["status"] in act]
+        hidden = [r for r in d["rows"] if r["status"] not in act]
+        report(results, "the default view holds only rows that can be acted on",
+               act == {"staged", "no JD", "refused"}
+               and not any(r["status"] in ("capped", "ineligible", "generated",
+                                           "closed", "dismissed") for r in shown),
+               f"{len(shown)} shown, {len(hidden)} behind the toggle")
+
+        # 21. and the hidden ones are still THERE, or the toggle would show nothing
+        report(results, "hidden rows are still served for the toggle",
+               any(r["status"] == "capped" for r in hidden)
+               and any(r["status"] == "ineligible" for r in hidden),
+               f"{sum(1 for r in hidden if r['status']=='capped')} capped, "
+               f"{sum(1 for r in hidden if r['status']=='ineligible')} ineligible")
+
+        # 22. a pasted row leaves the pending list rather than appearing twice
+        dupes = [r["folder"] for r in d["rows"]
+                 if sum(1 for x in d["rows"] if x["folder"] == r["folder"]) > 1]
+        report(results, "no row appears as both pending and generated",
+               not dupes, "; ".join(sorted(set(dupes)))[:44] or "none")
+
+        # 23. DISMISS records the reason and takes the row out of the working set.
+        #     The case is a hard stop only visible in the body of a posting nobody
+        #     could fetch until it was pasted.
+        code, _ = post(base, "/api/dismiss",
+                       {"folder": probe.name,
+                        "reason": "the body requires US citizenship"})
+        rec = probe.read_record()
+        _c, body = get(base, "/api/rows")
+        row = next(r for r in json.loads(body)["rows"] if r["folder"] == probe.name)
+        report(results, "a dismissal records the reason and leaves the view",
+               code == 200 and rec.get("status") == "dismissed"
+               and "citizenship" in (rec.get("dismissed_reason") or "")
+               and row["status"] not in act,
+               f"status {rec.get('status')!r}")
+
+        # 24. and a dismissal without a reason is refused, because the reason IS it
+        code, err = post(base, "/api/dismiss",
+                         {"folder": probe.name, "reason": "   "})
+        report(results, "a dismissal with no reason is refused",
+               code == 409 and "reason" in err.get("error", ""), f"HTTP {code}")
+        probe.update_record(lambda x: (x.pop("status", None),
+                                       x.pop("dismissed_reason", None)))
+
+        # 25. an unknown field is refused rather than silently written
         code, err = post(base, "/api/tick",
                          {"folder": probe.name, "field": "salary", "value": True})
         report(results, "an unknown tick field is refused", code == 409,

@@ -32,6 +32,11 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
+# Under this many words the body is a skeleton rather than a letter, so a drafting
+# pass may replace it. Above it, somebody has written something and nothing
+# overwrites that.
+SCAFFOLD_FLOOR = 60
+
 BODY_START = "%% BODY START"
 BODY_END = "%% BODY END"
 
@@ -194,3 +199,163 @@ def write_body(job, paragraphs):
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
     return path
+
+
+# --------------------------------------------------------------------------
+# drafting
+# --------------------------------------------------------------------------
+
+def _entry_bullets(entry_id):
+    """The highlight lines of one master entry, as sentences. -> [str]"""
+    import re
+    master = os.path.join(ROOT, "templates", "master-resume.tex")
+    text = open(master, encoding="utf-8").read()
+    m = re.search(r"%%\s*ENTRY:\s*%s\b(.*?)%%\s*END ENTRY" % re.escape(entry_id),
+                  text, re.S)
+    if not m:
+        return []
+    out = []
+    for line in m.group(1).splitlines():
+        line = line.strip()
+        if not line.startswith("\\item"):
+            continue
+        out.append(re.sub(r"\s+", " ", line[len("\\item"):]).strip())
+    return out
+
+
+def _entry_title(entry_id):
+    """The bold heading of an entry, for naming it in prose."""
+    import re
+    master = os.path.join(ROOT, "templates", "master-resume.tex")
+    text = open(master, encoding="utf-8").read()
+    m = re.search(r"%%\s*ENTRY:\s*%s\b(.*?)%%\s*END ENTRY" % re.escape(entry_id),
+                  text, re.S)
+    if not m:
+        return entry_id
+    t = re.search(r"\\textbf\{([^}]+)\}", m.group(1))
+    return re.sub(r"\s+", " ", t.group(1)).strip(" :") if t else entry_id
+
+
+# Entries that are employment rather than a project, said differently in prose.
+EMPLOYERS = {"rite": "Rite Software", "satven": "Satven"}
+
+# Words that identify nothing: every posting has them, so they cannot say which
+# entry a posting is closest to.
+STOP = set("""a an and the of for to in on with by at as is are be will you your our
+we they this that from or not have has had can may must should would could it its
+work working works team teams role position intern internship summer program
+experience skills ability able strong excellent new using use used across each
+other more most than then them their there these those which who what when where
+about into over under between during within without also both such same own
+""".split())
+
+
+def _jd_words(job):
+    import re
+    if not os.path.exists(job.jd):
+        return set()
+    text = open(job.jd, encoding="utf-8").read().lower()
+    return {w for w in re.split(r"[^a-z0-9+#.]+", text)
+            if len(w) > 3 and w not in STOP}
+
+
+def _first_responsibility(job):
+    """The posting's own first responsibility line, so paragraph one answers
+    something the reader wrote rather than something generic."""
+    import re
+    if not os.path.exists(job.jd):
+        return None
+    lines = [re.sub(r"^[\u2022\-*\s]+", "", l).strip()
+             for l in open(job.jd, encoding="utf-8").read().splitlines()]
+    for line in lines:
+        if 45 <= len(line) <= 190 and line[:1].isupper() and not line.endswith(":"):
+            low = line.lower()
+            if any(v in low for v in (" data", "build", "develop", "analy", "design",
+                                      "support", "assist", "work with", "test")):
+                return line.rstrip(".")
+    return None
+
+
+# How a skill is spelled when it is named back to the employer.
+SKILL_CASE = {"excel": "Excel", "sql": "SQL", "tableau": "Tableau", "spark": "Spark",
+              "snowflake": "Snowflake", "java": "Java", "angular": "Angular",
+              "kubernetes": "Kubernetes", ".net": ".NET", "matlab": "MATLAB",
+              "sas": "SAS"}
+
+
+def draft_paragraphs(job):
+    """A first draft of the five paragraphs, from what this repo already records.
+
+    Assembled rather than invented: every sentence with a fact in it is one of the
+    master's own bullets for an entry THIS cut kept, so the letter cannot claim
+    something the resume does not, and its vocabulary is the master's, which is what
+    reframe-vocabulary requires. Which entry leads is decided by how much of the
+    posting's own vocabulary that entry's bullets actually share, so a data posting
+    does not open on an API gateway just because the tag said fullstack.
+
+    It is a draft. It goes in the boxes to be edited, which is the point: editing a
+    grounded draft is a different job from writing one from nothing.
+    """
+    import re
+    rec = job.read_record()
+    role = rec.get("role", "the role")
+    company = rec.get("company", "")
+    kept = [k for k in ((rec.get("resume") or {}).get("kept") or [])
+            if k != "technologies"]
+    jd = _jd_words(job)
+
+    def overlap(entry_id):
+        text = " ".join(_entry_bullets(entry_id)).lower()
+        words = {w for w in re.split(r"[^a-z0-9+#.]+", text)
+                 if len(w) > 3 and w not in STOP}
+        return len(words & jd)
+
+    order = sorted(kept, key=lambda e: (-overlap(e), kept.index(e)))
+    lead = order[0] if order else "rite"
+    second = order[1] if len(order) > 1 else None
+
+    def paragraph_for(entry_id, first):
+        bullets = _entry_bullets(entry_id)
+        if not bullets:
+            return ""
+        # Two bullets where they are short, one where the first is already a
+        # paragraph. A letter that reprints the whole entry is the resume again.
+        take = bullets[:2] if len(bullets[0].split()) < 55 else bullets[:1]
+        where = EMPLOYERS.get(entry_id)
+        if where:
+            body = " ".join(take)
+            body = body[0].lower() + body[1:]
+            return f"At {where} I {'' if first else 'also '}{body}"
+        title = _entry_title(entry_id).split("(")[0].split(":")[0].strip()
+        lead_in = ("The project I would point at is" if first
+                   else "Alongside that,")
+        return f"{lead_in} {title}. " + " ".join(take)
+
+    asked_line = _first_responsibility(job)
+    p1 = (f"I am applying for the {role} position at {company}. "
+          + (f"The line in the posting I want to answer directly is \"{asked_line}\", "
+             f"because it describes what I have already been doing."
+             if asked_line else
+             "The part of the posting I want to answer is the work itself, because "
+             "it describes what I have already been doing."))
+    p2 = paragraph_for(lead, True)
+    p3 = paragraph_for(second, False) if second else ""
+
+    skills = ((rec.get("resume") or {}).get("skills_line") or "").lower()
+    jd_raw = (open(job.jd, encoding="utf-8").read().lower()
+              if os.path.exists(job.jd) else "")
+    asked = [SKILL_CASE[w] for w in SKILL_CASE
+             if re.search(rf"\b{re.escape(w)}\b", jd_raw) and w not in skills]
+    if asked:
+        named = (asked[0] if len(asked) == 1
+                 else ", ".join(asked[:-1]) + " and " + asked[-1])
+        p4 = (f"One thing I should be straightforward about. The posting asks for "
+              f"{named}, and I have not shipped that. The adjacent evidence is the "
+              f"habit of checking a result before trusting it, which is the same "
+              f"habit whatever the tool is.")
+    else:
+        p4 = ""
+    p5 = ("The code is at github.com/example/MLcompiler. I would welcome "
+          "a short conversation about what the first weeks of the internship "
+          "actually look like.")
+    return [p for p in (p1, p2, p3, p4, p5) if p]
