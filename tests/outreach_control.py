@@ -76,11 +76,16 @@ def main():
     report(results, "nobody is assigned to two applications", not dupes,
            f"{len(people)} person(s), {len(set(people))} distinct")
 
-    # 2. at least three per application, which is what makes a company answer
-    thin = {n: len(got) for n, got in assigned.items() if len(got) < 3}
-    report(results, "every application has at least three contacts", not thin,
+    # 2. at least three per application, which is what makes a company answer.
+    #    A folder with NO contacts at all is unstaffed rather than under-staffed:
+    #    the floor gates outreach and applying does not wait on it, so a gated
+    #    folder with nobody assigned is ready to submit and is counted separately.
+    unstaffed = [n for n, got in assigned.items() if not got]
+    thin = {n: len(got) for n, got in assigned.items() if 0 < len(got) < 3}
+    report(results, "every staffed application has at least three contacts",
+           not thin,
            "; ".join(f"{n[:20]}={c}" for n, c in thin.items())[:44]
-           or f"min {min(len(g) for g in assigned.values())}")
+           or f"{len(unstaffed)} unstaffed, awaiting a staffing pass")
 
     # 3. engineers and a recruiter, not three of one kind
     onekind = [n for n, got in assigned.items()

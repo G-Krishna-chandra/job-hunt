@@ -181,6 +181,19 @@ def assign_contacts(company, entries, people, per_app=3):
             break
         out[name].append(person)
 
+    # The LinkedIn floor is separate from the contact floor: an email address is not
+    # a profile, and a posting reached only by mail has nobody to connect to.
+    import application as _app
+    floor = (_app.load_config().get("outreach", {})
+             .get("min_profiles_per_posting", 5))
+    thin_li = {n: sum(1 for p in got if p["channel"] == "linkedin")
+               for n, got in out.items()}
+    below = {n: c for n, c in thin_li.items() if c < floor}
+    if below:
+        print(f"      {len(below)} application(s) at {company} are below the "
+              f"{floor} profile floor: "
+              + ", ".join(f"{n[:28]}={c}" for n, c in sorted(below.items())))
+
     short = [n for n, got in out.items() if len(got) < per_app]
     if short:
         print(f"      {len(short)} application(s) at {company} have fewer than "

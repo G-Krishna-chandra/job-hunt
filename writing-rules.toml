@@ -267,6 +267,12 @@ questions = "application-questions.md"
 # The working ceilings for connection requests, from public reporting rather than
 # published limits. Acceptance under roughly 30 percent throttles the account, so a
 # weak target costs future capacity; the send queue paces against these.
+# At least this many LinkedIn profiles per posting, and they must be relevant to
+# THAT posting rather than generic title matches at the same employer. Nobody is
+# approached twice, so a company with three postings needs fifteen distinct people.
+# A posting that genuinely cannot reach it says so, with the query shapes tried,
+# rather than filling slots with people unrelated to the role.
+min_profiles_per_posting = 5
 linkedin_daily_invites = 20
 linkedin_weekly_invites = 100
 # What an address's provenance may say. ONLY `verified` is send-ready.

@@ -92,6 +92,23 @@ def main():
     # was never wanted. Where the board SAYS no, none is written and the reason goes
     # on the record; where the board cannot be read, one is scaffolded, because a
     # missing letter costs more than an unused one.
+    record = job.read_record()
+    record.setdefault("resume", {})
+    record["resume"]["kept"] = [k.strip() for k in keep_arg.split(",")]
+    record["resume"]["coursework_selected"] = [c.strip() for c in
+                                               args.coursework.split(",")]
+    record["classification"] = {"primary": args.primary,
+                                "secondary": args.secondary or None}
+    record["resume"]["skills_line"] = skills.split("}", 1)[-1].strip()
+    record["resume"]["cut_sha"] = hashlib.sha256(
+        open(job.resume_tex, "rb").read()).hexdigest()[:12]
+    job.write_record(record)
+
+    # THE LETTER IS DRAFTED FROM THE CUT, so the cut has to be on the
+    # record before this runs. It used to be drafted first, which meant
+    # draft_paragraphs read an empty `kept`, fell back to a single entry,
+    # and produced a 216 word letter that the gate refused. Every folder in
+    # a batch failed the same way and each looked like its own problem.
     accepted = (job.read_record().get("cover_letter") or {}).get("accepted_by_form")
     if accepted is False:
         if os.path.exists(job.cover_tex):
@@ -108,17 +125,7 @@ def main():
         if cover_letter.word_count(job.cover_tex) < cover_letter.SCAFFOLD_FLOOR:
             cover_letter.write_body(job, cover_letter.draft_paragraphs(job))
 
-    record = job.read_record()
-    record.setdefault("resume", {})
-    record["resume"]["kept"] = [k.strip() for k in keep_arg.split(",")]
-    record["resume"]["coursework_selected"] = [c.strip() for c in
-                                               args.coursework.split(",")]
-    record["classification"] = {"primary": args.primary,
-                                "secondary": args.secondary or None}
-    record["resume"]["skills_line"] = skills.split("}", 1)[-1].strip()
-    record["resume"]["cut_sha"] = hashlib.sha256(
-        open(job.resume_tex, "rb").read()).hexdigest()[:12]
-    job.write_record(record)
+
 
     run([os.path.join(ROOT, "scripts", "outreach.py"), "--job", args.job])
     print(f"{job.name}")

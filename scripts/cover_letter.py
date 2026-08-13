@@ -268,6 +268,11 @@ def _first_responsibility(job):
     lines = [re.sub(r"^[\u2022\-*\s]+", "", l).strip()
              for l in open(job.jd, encoding="utf-8").read().splitlines()]
     for line in lines:
+        # A URL is not a responsibility. One got quoted as the opening line, and its
+        # triple hyphen came out of pdflatex as an em dash, which the PDF checker
+        # bans: a bad sentence and a gate refusal from one mistake.
+        if "://" in line or "www." in line or line.count("/") > 2:
+            continue
         if 45 <= len(line) <= 190 and line[:1].isupper() and not line.endswith(":"):
             low = line.lower()
             if any(v in low for v in (" data", "build", "develop", "analy", "design",
@@ -281,6 +286,46 @@ SKILL_CASE = {"excel": "Excel", "sql": "SQL", "tableau": "Tableau", "spark": "Sp
               "snowflake": "Snowflake", "java": "Java", "angular": "Angular",
               "kubernetes": "Kubernetes", ".net": ".NET", "matlab": "MATLAB",
               "sas": "SAS"}
+
+
+# TeX specials, escaped ONLY on text that comes from outside the master. The
+# master's own bullets already carry their escapes (70\%, Q4\_0), so escaping
+# everything would double them; what needs it is the company, the role, and the
+# line quoted out of the posting, all of which are somebody else's prose. A raw
+# ampersand in a quoted responsibility line is a fatal pdflatex error and no PDF.
+TEX_SPECIALS = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "$": r"\$",
+                "#": r"\#", "_": r"\_", "{": r"\{", "}": r"\}",
+                "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"}
+
+
+# An employer's prose also carries an employer's typography, and the PDF checker
+# bans an em dash in rendered output whoever wrote it. Folded to ASCII on the way
+# in, for the same reason the question sheet folds: this is the user's document, and
+# widening the checker to accept whatever a posting contains would be the wrong
+# trade.
+OUTSIDE_FOLD = {"\u2014": ", ", "\u2013": "-", "\u2018": "'", "\u2019": "'",
+                "\u201c": '"', "\u201d": '"', "\u2026": "...", "\u00a0": " ",
+                "\u202f": " ", "\u2022": "-", "\u00b7": "-"}
+
+
+def tex_escape(text):
+    """Fold an outsider's typography to ASCII, then escape TeX's specials."""
+    if not text:
+        return text
+    for bad, good in OUTSIDE_FOLD.items():
+        text = text.replace(bad, good)
+    text = "".join(c if c.isascii() else " " for c in text)
+    text = "".join(TEX_SPECIALS.get(c, c) for c in text)
+    # AFTER escaping, or the braces inserted here get escaped themselves. TeX
+    # ligates -- into an en dash and --- into an em dash, both banned in rendered
+    # output; {} between them keeps literal hyphens without changing the text.
+    return re.sub(r"-{2,}", lambda m: "-{}" * (len(m.group(0)) - 1) + "-", text)
+
+
+def _skills_bank():
+    import yaml
+    with open(os.path.join(ROOT, "content", "portfolio.yaml"), encoding="utf-8") as f:
+        return (yaml.safe_load(f) or {}).get("skills_bank", [])
 
 
 def draft_paragraphs(job):
@@ -298,8 +343,8 @@ def draft_paragraphs(job):
     """
     import re
     rec = job.read_record()
-    role = rec.get("role", "the role")
-    company = rec.get("company", "")
+    role = tex_escape(rec.get("role", "the role"))
+    company = tex_escape(rec.get("company", ""))
     kept = [k for k in ((rec.get("resume") or {}).get("kept") or [])
             if k != "technologies"]
     jd = _jd_words(job)
@@ -314,8 +359,20 @@ def draft_paragraphs(job):
     lead = order[0] if order else "rite"
     second = order[1] if len(order) > 1 else None
 
+    # The Technologies line is cut to fit, so a bullet naming Redis can end up in a
+    # letter posted with a resume that dropped Redis. letter-resume-consistency is
+    # right to refuse that: two artifacts in one envelope must not disagree. The
+    # bullet is dropped here rather than the check being widened.
+    line = ((rec.get("resume") or {}).get("skills_line") or "").lower()
+    bank = [k["name"] for k in _skills_bank()] if line else []
+    missing = [b.lower() for b in bank if b.lower() not in line]
+
+    def usable(bullet):
+        low = bullet.lower()
+        return not any(re.search(rf"\b{re.escape(m)}\b", low) for m in missing)
+
     def paragraph_for(entry_id, first):
-        bullets = _entry_bullets(entry_id)
+        bullets = [b for b in _entry_bullets(entry_id) if usable(b)]
         if not bullets:
             return ""
         # Two bullets where they are short, one where the first is already a
@@ -331,8 +388,8 @@ def draft_paragraphs(job):
                    else "Alongside that,")
         return f"{lead_in} {title}. " + " ".join(take)
 
-    asked_line = _first_responsibility(job)
-    p1 = (f"I am applying for the {role} position at {company}. "
+    asked_line = tex_escape(_first_responsibility(job))
+    p1 = (f"I am applying for the {role} position. "
           + (f"The line in the posting I want to answer directly is \"{asked_line}\", "
              f"because it describes what I have already been doing."
              if asked_line else
@@ -358,4 +415,40 @@ def draft_paragraphs(job):
     p5 = ("The code is at github.com/example/MLcompiler. I would welcome "
           "a short conversation about what the first weeks of the internship "
           "actually look like.")
-    return [p for p in (p1, p2, p3, p4, p5) if p]
+
+    paras = [p for p in (p1, p2, p3, p4, p5) if p]
+    lo, hi = _range()
+
+    # LAND IN THE RANGE. cover-letter-length is enforced on the rendered file, so a
+    # draft that comes out at 215 words is a gate refusal rather than a draft, and
+    # across a batch that is most of them. Bullets are added from the entries this
+    # cut kept, in the order they appear, until the body clears the floor; nothing
+    # is invented to reach it, and if the kept entries genuinely cannot fill a
+    # letter it comes back short and says so rather than padding.
+    spare = []
+    for entry_id in order[2:] + ([second] if second else []) + [lead]:
+        for b in [x for x in _entry_bullets(entry_id) if usable(x)][1:]:
+            if b not in " ".join(paras) and b not in spare:
+                spare.append(b)
+    i = 2 if len(paras) > 2 else len(paras) - 1
+    while _words(paras) < lo and spare:
+        paras[i] = (paras[i] + " " + spare.pop(0)).strip()
+    while _words(paras) > hi and len(paras) > 3:
+        # Trim from the second evidence paragraph before the gap or the close: the
+        # gap is the honest half and the close carries the ask.
+        cut = paras[2].rsplit(". ", 1)[0]
+        if cut == paras[2] or len(cut.split()) < 30:
+            break
+        paras[2] = cut + "."
+    return paras
+
+
+def _range():
+    import tomllib
+    with open(os.path.join(ROOT, "writing-rules.toml"), "rb") as f:
+        cl = tomllib.load(f).get("cover_letter", {})
+    return cl.get("min_words", 250) + 10, cl.get("max_words", 350) - 10
+
+
+def _words(paras):
+    return sum(len(p.split()) for p in paras)

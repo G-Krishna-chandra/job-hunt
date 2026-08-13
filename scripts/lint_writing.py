@@ -1045,6 +1045,12 @@ ACRONYM_RE = re.compile(r"\b[A-Z][A-Z0-9]{2,6}\b")
 WORD_RE = re.compile(r"[A-Za-z][A-Za-z'&+.-]*")
 
 
+def _flatten_for_acronyms(text):
+    """One alphabet for both sides of the acronym comparison: lowercase, no
+    punctuation that a TeX round trip eats, single spaces."""
+    return " ".join(re.sub(r"[^a-z0-9 ]+", " ", text.lower()).split())
+
+
 def check_acronym_expansion(root, cfg):
     """An acronym from the posting may be reproduced, never expanded.
 
@@ -1077,7 +1083,13 @@ def check_acronym_expansion(root, cfg):
         if not os.path.exists(jd_path):
             continue
         jd_text = "\n".join(read_lines(jd_path))
-        jd_flat = " ".join(jd_text.split()).lower()
+        # Both sides normalised the SAME way, or the comparison is between two
+        # different alphabets. The letter's words come out of a TeX file where an
+        # ampersand is escaped and the macro stripper drops it, so a title the
+        # posting writes as "External Manager Selection & Monitoring" was being
+        # searched for as "external manager selection monitoring" and not found,
+        # and the check called a verbatim role title a fabricated expansion.
+        jd_flat = _flatten_for_acronyms(jd_text)
         acronyms = {a for a in ACRONYM_RE.findall(jd_text)}
         if not acronyms:
             continue
@@ -1109,7 +1121,7 @@ def check_acronym_expansion(root, cfg):
                 if "".join(w[0][0] for w in window).upper() != acronym:
                     continue
                 phrase = " ".join(w[0] for w in window)
-                if phrase.lower() in jd_flat:
+                if _flatten_for_acronyms(phrase) in jd_flat:
                     continue                     # the posting expands it itself
                 found.append(Finding(
                     "acronym-expansion", path, window[0][1], 1,

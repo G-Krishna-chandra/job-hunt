@@ -90,6 +90,28 @@ def detect_board(url):
     return "unknown"
 
 
+# An employer's form carries an employer's typography: narrow no-break spaces, curly
+# quotes, en dashes. The question sheet is OUR artifact and is linted as one, unlike
+# job-description.md which is registered as evidence and deliberately not linted. So
+# the text is folded to ASCII on the way in, rather than the checker being widened
+# to accept whatever a form happens to contain.
+ASCII_FOLD = {
+    "\u202f": " ", "\u00a0": " ", "\u2009": " ", "\u2007": " ",
+    "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"',
+    "\u2013": "-", "\u2014": ", ", "\u2026": "...", "\u00b7": "-",
+    "\u2022": "-", "\u200b": "", "\ufeff": "", "\u00ad": "",
+}
+
+
+def fold(text):
+    """Employer typography to ASCII. Anything left non-ASCII is dropped and named."""
+    if not text:
+        return text
+    for bad, good in ASCII_FOLD.items():
+        text = text.replace(bad, good)
+    return "".join(c if c.isascii() else " " for c in text)
+
+
 def greenhouse_questions(url, token=None):
     """-> (questions, error). Greenhouse exposes these unauthenticated."""
     if not token:
@@ -109,10 +131,10 @@ def greenhouse_questions(url, token=None):
     for q in data.get("questions", []) or []:
         field = (q.get("fields") or [{}])[0]
         out.append({
-            "label": q.get("label", "").strip(),
+            "label": fold(q.get("label", "").strip()),
             "required": bool(q.get("required")),
-            "type": field.get("type", "unknown"),
-            "options": [v.get("label") for v in (field.get("values") or [])],
+            "type": fold(field.get("type", "unknown")),
+            "options": [fold(v.get("label")) for v in (field.get("values") or [])],
         })
     return out, None
 

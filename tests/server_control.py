@@ -264,9 +264,13 @@ def main():
         report(results, "paste, generate and gate run in order on the real scripts",
                code == 200 and ran_all and os.path.exists(pipe.jd),
                " -> ".join(steps) or f"HTTP {code}")
-        report(results, "a gate refusal arrives as a result, not a crash",
-               state == "gate-failed",
-               f"state {state!r} (a scaffolded letter must not pass)")
+        # generate DRAFTS the letter now, so a fresh folder reaches the gate with a
+        # real one and passes. This asserted a refusal, which was the correct
+        # expectation while the letter was a scaffold and became a stale one the
+        # day it stopped being.
+        report(results, "a fresh paste reaches a terminal state, not a hang",
+               state in ("passed", "gate-failed"),
+               f"state {state!r} after {' -> '.join(steps)}")
 
         # 14b. THE STEP THAT GETS A FOLDER FROM REFUSED TO PASSING. The letter is
         #      the one thing neither the server nor a checker can supply, and

@@ -199,8 +199,13 @@ def outstanding_why(r, today):
         why.append(f"{r['bounced']} address bounced")
     if r.get("unsent"):
         why.append(f"{r['unsent']} contact(s) not written to")
-    if r["kind"] == "folder" and not r["sendable"]:
+    # Outreach state only counts once a folder HAS contacts. An unstaffed folder is
+    # ready to submit and waiting on a later staffing pass, not on the user, and
+    # listing it as owed every day would bury the rows that are.
+    if r["kind"] == "folder" and r["contacts"] and not r["sendable"]:
         why.append("no verified address")
+    if r["kind"] == "folder" and r["contacts"] and r["profiles"] < 5:
+        why.append(f"{r['profiles']} of 5 profiles")
     if (r.get("followup_date") and not r["followed_up"]
             and r["followup_date"] <= today):
         why.append("follow-up due")
@@ -270,6 +275,7 @@ def rows():
             "running": job.name in RUNNING_FOLDERS,
             "dismissed": rec.get("status") in ("closed", "dismissed"),
             "bounced": len((rec.get("outreach") or {}).get("bounced") or []),
+            "profiles": sum(1 for p in people if p.get("channel") == "linkedin"),
             "unsent": sum(1 for p in people
                           if (p.get("email") or p.get("url"))
                           and not p.get("sent_at")),
@@ -290,8 +296,10 @@ def rows():
             "role": p["title"],
             # A dismissed capped row is still capped. Only a row with no state of
             # its own falls back to the reason the user gave.
-            "status": ({"fetch failed": "no JD"}.get(p["state"], p["state"])
-                       if p["state"] != "fetch failed" or not p.get("dismissed")
+            "status": ({"fetch failed": "no JD", "not fetched": "no JD"}.get(
+                           p["state"], p["state"])
+                       if p["state"] not in ("fetch failed", "not fetched")
+                       or not p.get("dismissed")
                        else (p.get("dismissed_reason") or "dismissed").strip()),
             "dismissed": bool(p.get("dismissed")),
             "detail": p.get("detail", ""),
@@ -736,9 +744,12 @@ async function load(){
         onchange="tog(fProgress,'${esc(x)}')"> ${esc(x)}</label>`).join('')+
     `<a href="#" onclick="fProgress.clear();load();return false">clear</a>
      <span id="count">${rs.length} of ${d.rows.length} row(s)</span></div>`;
-  let h=`<table><thead><tr><th>status</th><th>role</th><th>coh</th><th>fit</th>
-  <th>pages/fill</th><th>gate</th><th>files</th><th>contacts</th>
-  <th>applied</th><th>emailed</th><th>li</th><th>f/u</th><th></th></tr></thead><tbody>`;
+  // HEADERS AND CELLS ARE ONE LIST. They were written twice and drifted by two: the
+  // row grew a number at the front and an action button at the end, the header row
+  // did not, and every label from APPLIED rightwards sat above the wrong column.
+  const COLS=['#','status','role','coh','fit','pages/fill','gate','files','contacts',
+              'applied','emailed','li','f/u','actions'];
+  let h=`<table><thead><tr>${COLS.map(c=>`<th>${c}</th>`).join('')}</tr></thead><tbody>`;
   for(const r of rs){
     const f=r.files||{};
     const links=Object.keys(f).map(k=>`<a href="/file?path=${encodeURIComponent(f[k])}" target="_blank">${k}</a>`).join(' ');
@@ -766,6 +777,12 @@ async function load(){
     </tr>`;
   }
   document.getElementById('root').innerHTML=h+'</tbody></table>';
+  // Counted from the DOM after render, so a cell added to the row template without
+  // a header is a visible error rather than a silent shift of every label after it.
+  const nh=document.querySelectorAll('#root thead th').length;
+  const nd=document.querySelector('#root tbody tr')?.children.length;
+  if(nd&&nh!==nd) document.getElementById('root').insertAdjacentHTML('afterbegin',
+    `<p class="bad">column mismatch: ${nh} headers, ${nd} cells per row.</p>`);
 }
 function tog(set,v){set.has(v)?set.delete(v):set.add(v);load()}
 async function applyNow(folder,url){
