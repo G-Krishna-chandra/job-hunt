@@ -22,8 +22,8 @@ controls:             ## every rule demonstrated capable of failing, printed fir
 paths:                ## the whole loop against a job name built to break quoting
 	$(PY) tests/path_control.py
 
-queue-control:        ## prove a tick in the workbook survives a rebuild
-	$(PY) tests/queue_control.py
+queue-control:        ## prove the queue server writes, refuses, and never sends
+	$(PY) tests/server_control.py
 
 cap-control:          ## prove the per company application cap refuses and passes
 	$(PY) tests/cap_control.py
@@ -47,5 +47,5 @@ gate:                 ## gate one job folder: make gate JOB='NVIDIA - ...'
 	$(PY) scripts/apply_gate.py --snapshot
 	$(PY) scripts/apply_gate.py --run --job "$(JOB)"
 
-queue:                ## rebuild job-content/_QUEUE.xlsx, preserving your ticks
-	$(PY) scripts/queue_xlsx.py
+queue:                ## serve the work queue on 127.0.0.1:8765
+	$(PY) scripts/queue_server.py --rebuild-pending

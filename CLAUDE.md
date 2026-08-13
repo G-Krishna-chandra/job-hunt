@@ -253,10 +253,23 @@ is what makes the application findable when a recruiter searches inside the ATS.
   stop: three usable profiles, or the query shapes exhausted.
 
 ### 7. Log it
-`application.json` in the job folder is the record. `jobs/tracker.csv` is a VIEW over
-those records: regenerate it with `make tracker`, never edit it. When the user
-confirms a send, `scripts/application.py --sent "<folder>"` stamps `sent_at` and sets
-the follow-up date; `make due` lists what is due. `followup-window` enforces the 5 to
+`application.json` in the job folder is the record and the ONLY store. `make queue`
+serves the work queue on 127.0.0.1:8765: it is a view over those records and a
+control surface over them, not a generated file, so it cannot go stale. Ticking
+applied or emailed there POSTs straight into the record and sets `applied_at` /
+`sent_at`; there is no import or export step. A row with no JD shows its apply URL
+and a paste box, and submitting runs paste_jd, generate and apply_gate as background
+steps the row polls. THE SERVER NEVER SENDS: it generates and stages, and the user
+sends by hand.
+
+Two writers now exist, a batch script and the server, so every record change goes
+through `Job.update_record`, which holds an exclusive flock across read, mutate and
+write. A single-writer convention was rejected: a convention cannot be demonstrated
+capable of failing, and a lost update already cost four live records once.
+
+`jobs/tracker.csv` is a VIEW: regenerate it with `make tracker`, never edit it.
+`scripts/application.py --sent "<folder>"` is the terminal equivalent of the tick.
+`make due` lists what is due. `followup-window` enforces the 5 to
 7 day window against `sent_at`.
 
 ## Autonomy boundary (important)
@@ -289,7 +302,10 @@ be tested without submitting real applications. Do not build it.
   HUNTER_API_KEY would enable verification and is NOT set, so pattern addresses are
   guesses and must be labelled as such)
 - Outreach draft: scripts/outreach.py --job "<folder>"
-- Records: job-content/<folder>/application.json; `make tracker` regenerates the view
+- Records: job-content/<folder>/application.json, the only store
+- Work queue: make queue        (served on 127.0.0.1 only; ticks write the record)
+- Still to paste: job-content/_pending.json   (rebuilt by `make queue`)
+- Tracker view: `make tracker` regenerates jobs/tracker.csv
 - Follow-ups due: make due
 - Employer caps: [applications] in writing-rules.toml (ByteDance is 2). Enforced in
   run_cohort.py at folder creation and in generate.py at generation

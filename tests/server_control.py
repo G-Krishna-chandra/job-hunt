@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+"""
+Control for the served queue: it writes what it says, refuses what it must, sends nothing.
+
+    .venv/bin/python tests/server_control.py
+
+The workbook it replaced had one control, that a tick survived a rebuild. This has
+more to prove, because the page is a control surface rather than a report: it writes
+to the only store there is, it runs generation, and it listens on a socket.
+
+Every refusal here is paired with the case that must still be allowed, so a server
+that refused everything could not pass.
+
+Exit codes: 0 passed, 1 a control failed, 2 the runner itself failed.
+"""
+import json
+import os
+import shutil
+import socket
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+
+
+def report(results, label, ok, detail=""):
+    print(f"  {label:<52} {'PASS' if ok else 'FAIL'}  {detail}")
+    results.append(ok)
+    return ok
+
+
+def post(base, path, payload):
+    req = urllib.request.Request(base + path, method="POST",
+                                 data=json.dumps(payload).encode(),
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read().decode())
+
+
+def get(base, path):
+    try:
+        with urllib.request.urlopen(base + path, timeout=10) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def main():
+    import application
+    import queue_server
+    from http.server import ThreadingHTTPServer
+
+    print("=" * 78)
+    print("SERVER CONTROL: writes what it says, refuses what it must, sends nothing")
+    print("=" * 78)
+    results = []
+
+    # A probe folder, so nothing here touches a real application.
+    probe = application.Job.for_posting("Control Corp", "Probe Engineer Intern")
+    probe.ensure()
+    probe.write_record(application.new_record(
+        company="Control Corp", role="Probe Engineer Intern"))
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), queue_server.Handler)
+    host, port = srv.server_address
+    base = f"http://127.0.0.1:{port}"
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    threading.Thread(target=queue_server.worker, daemon=True).start()
+
+    try:
+        # 1. bound to loopback, and NOT to the wildcard. A control surface for
+        #    the user's applications must not be reachable from the network he is on.
+        report(results, "bound to 127.0.0.1 rather than the wildcard",
+               host == "127.0.0.1", f"bound {host}:{port}")
+
+        # 2. it answers on loopback, or the refusal above would be vacuous
+        code, body = get(base, "/api/rows")
+        data = json.loads(body)
+        report(results, "serves the rows on loopback",
+               code == 200 and any(r["folder"] == probe.name for r in data["rows"]),
+               f"{len(data['rows'])} row(s)")
+
+        # 3. a tick lands IN THE RECORD, which is the only store
+        code, _ = post(base, "/api/tick",
+                       {"folder": probe.name, "field": "applied", "value": True})
+        rec = probe.read_record()
+        report(results, "a tick writes applied_at into the record",
+               code == 200 and bool(rec.get("applied_at")),
+               f"applied_at {rec.get('applied_at')!r}")
+
+        # 4. emailed sets sent_at and the follow-up date followup-window reads
+        post(base, "/api/tick",
+             {"folder": probe.name, "field": "emailed", "value": True})
+        rec = probe.read_record()
+        report(results, "emailed sets sent_at and a follow-up date",
+               bool(rec.get("sent_at"))
+               and bool((rec.get("outreach") or {}).get("followup_date")),
+               f"sent {rec.get('sent_at')}, due "
+               f"{(rec.get('outreach') or {}).get('followup_date')}")
+
+        # 5. and un-ticking clears them, or the tick would be one way only
+        post(base, "/api/tick",
+             {"folder": probe.name, "field": "emailed", "value": False})
+        rec = probe.read_record()
+        report(results, "un-ticking clears sent_at", rec.get("sent_at") is None,
+               f"sent_at {rec.get('sent_at')!r}")
+
+        # 6. THE LOCK. Two writers race the same record, each changing a different
+        #    field. Without the lock held across read-modify-write the loser's
+        #    change is silently discarded, which is exactly how four live records
+        #    were lost once.
+        probe.update_record(lambda d: d.update({"applied_at": None,
+                                                "followed_up_at": None}))
+        errors = []
+
+        def racer(field):
+            try:
+                for _ in range(25):
+                    queue_server.tick(probe.name, field, True)
+                    queue_server.tick(probe.name, field, False)
+                queue_server.tick(probe.name, field, True)
+            except Exception as exc:                      # noqa: BLE001
+                errors.append(exc)
+
+        ts = [threading.Thread(target=racer, args=(f,))
+              for f in ("applied", "followed_up")]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        rec = probe.read_record()
+        report(results, "two racing writers both survive, no lost update",
+               not errors and bool(rec.get("applied_at"))
+               and bool(rec.get("followed_up_at")),
+               f"applied {bool(rec.get('applied_at'))}, "
+               f"followed up {bool(rec.get('followed_up_at'))}")
+
+        # 7. a tick is refused while that folder is generating, because the lock
+        #    protects a write and cannot protect a tick a long run will overwrite
+        queue_server.RUNNING_FOLDERS.add(probe.name)
+        code, err = post(base, "/api/tick",
+                         {"folder": probe.name, "field": "applied", "value": False})
+        queue_server.RUNNING_FOLDERS.discard(probe.name)
+        report(results, "a tick is refused while the folder is generating",
+               code == 409 and "running" in err.get("error", ""),
+               f"HTTP {code}")
+
+        # 8. and allowed again once it is not, or the refusal is just a broken tick
+        code, _ = post(base, "/api/tick",
+                       {"folder": probe.name, "field": "applied", "value": False})
+        report(results, "and allowed again once the run finishes", code == 200,
+               f"HTTP {code}")
+
+        # 9. the word floor is the fetcher's, and a paste does not get a lower one
+        code, err = post(base, "/api/paste",
+                         {"folder": probe.name, "company": "Control Corp",
+                          "role": "Probe Engineer Intern", "text": "too short"})
+        report(results, "a paste under the word floor is refused",
+               code == 400 and "word floor" in err.get("error", ""),
+               f"HTTP {code}")
+
+        # 10. path traversal out of job-content
+        code, _ = get(base, "/file?path=" + urllib.parse.quote("../writing-rules.toml"))
+        report(results, "a file outside job-content is refused", code == 404,
+               f"HTTP {code}")
+
+        # 11. and a real artifact under it is served, or the refusal is vacuous
+        real = next((r for r in data["rows"] if r.get("files")), None)
+        if real:
+            some = list(real["files"].values())[0]
+            code, body = get(base, "/file?path=" + urllib.parse.quote(some))
+            report(results, "a real artifact under job-content is served",
+                   code == 200 and len(body) > 0, f"HTTP {code}, {len(body)} bytes")
+        else:
+            report(results, "a real artifact under job-content is served", False,
+                   "no row had files to try")
+
+        # 12. NOTHING SENDS. No mail library is imported and no route reaches a
+        #     person: the server generates and stages, and the user sends by hand.
+        src = open(os.path.join(ROOT, "scripts", "queue_server.py"),
+                   encoding="utf-8").read()
+        banned = [w for w in ("smtplib", "import email", "sendmail", "SMTP(",
+                              "requests.post", "urlopen(") if w in src]
+        report(results, "no send path: no mail client, no outbound call",
+               not banned, ", ".join(banned) or "none present")
+
+        # 13. pending rows carry the URL the paste flow needs
+        pend = [r for r in data["rows"] if r["kind"] == "pending"]
+        with_url = [r for r in pend if r.get("url")]
+        report(results, "pending rows carry an apply URL",
+               bool(pend) and len(with_url) == len(pend),
+               f"{len(with_url)} of {len(pend)}")
+
+        # 14. THE WHOLE PIPELINE, on the real scripts. paste_jd, then generate,
+        #     then apply_gate, with the row watching each step. The gate refusing a
+        #     fresh folder is the EXPECTED end here: the cover letter is a scaffold
+        #     until it is written, and a refusal has to arrive as a reported result
+        #     rather than as a crash or a silent pass.
+        posting = ("Probe Corp is hiring a Backend Engineer Intern in Example City. "
+                   "You will build and maintain services in Python, design REST "
+                   "APIs, work with PostgreSQL and Redis, containerize with Docker, "
+                   "and help run them on AWS. Responsibilities include writing "
+                   "tests, reviewing code, profiling slow endpoints, and improving "
+                   "reliability. Requirements: enrolled in a Bachelor's program in "
+                   "Computer Science, proficiency in Python, familiarity with SQL "
+                   "and Linux, and an interest in distributed systems. This is a "
+                   "paid twelve week internship running from June to August with a "
+                   "dedicated mentor. ") * 4
+        pipe = application.Job.for_posting("Probe Corp", "Backend Engineer Intern")
+        code, body = post(base, "/api/paste",
+                          {"folder": pipe.name, "company": "Probe Corp",
+                           "role": "Backend Engineer Intern",
+                           "url": "https://example.invalid/probe", "cohort": 0,
+                           "text": posting})
+        steps, state = [], None
+        if code == 200:
+            deadline = time.time() + 240
+            while time.time() < deadline:
+                _c, st = get(base, "/api/job/" + body["job"])
+                st = json.loads(st)
+                if st.get("step") and st["step"] not in steps:
+                    steps.append(st["step"])
+                state = st.get("state")
+                if state in ("passed", "failed", "gate-failed"):
+                    break
+                time.sleep(1.0)
+        ran_all = steps[:3] == ["paste_jd", "generate", "apply_gate"]
+        report(results, "paste, generate and gate run in order on the real scripts",
+               code == 200 and ran_all and os.path.exists(pipe.jd),
+               " -> ".join(steps) or f"HTTP {code}")
+        report(results, "a gate refusal arrives as a result, not a crash",
+               state == "gate-failed",
+               f"state {state!r} (a scaffolded letter must not pass)")
+        shutil.rmtree(pipe.dir, ignore_errors=True)
+
+        # 15. an unknown field is refused rather than silently written
+        code, err = post(base, "/api/tick",
+                         {"folder": probe.name, "field": "salary", "value": True})
+        report(results, "an unknown tick field is refused", code == 409,
+               f"HTTP {code}")
+    finally:
+        srv.shutdown()
+        shutil.rmtree(probe.dir, ignore_errors=True)
+
+    print()
+    if all(results):
+        print(f"SERVER CONTROL: PASSED ({len(results)} controls)")
+        return 0
+    print(f"SERVER CONTROL: FAILED ({results.count(False)} of {len(results)})")
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

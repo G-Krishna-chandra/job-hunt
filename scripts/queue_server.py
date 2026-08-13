@@ -1,0 +1,488 @@
+#!/usr/bin/env python3
+"""
+The work queue, served locally: a view over the records and a control surface.
+
+    make queue                      # http://127.0.0.1:8765
+    python scripts/queue_server.py --port 8765 --rebuild-pending
+
+WHY THIS REPLACED A SPREADSHEET. The workbook was a generated artifact, so it went
+stale the moment a record changed, and it was lossy in the other direction too:
+Numbers imports .xlsx rather than editing it, so a morning of ticks was saved into a
+.numbers document the loop could not read and was lost. Two views of one truth, one
+of them lossy, is worse than one view. There is no import step here and no export
+step: a tick is a POST that lands in job-content/<folder>/application.json, which
+stays the only store. No SQLite, no second copy.
+
+WHAT IT WILL NOT DO. It never sends. There is no SMTP client, no mail library, no
+outbound request of any kind in this file, and no endpoint that could reach a person:
+the routes generate and stage, and the drafts still wait for the user to send them by
+hand. It binds 127.0.0.1 only, so nothing off this machine can reach it even on a
+shared network.
+
+CONCURRENCY: A FILE LOCK, NOT A SINGLE WRITER RULE. Two writers genuinely exist now,
+a batch script in a terminal and this server answering a tick, and "only run one at a
+time" is a convention that cannot be made to fail in a control. Every record change
+here goes through application.Job.update_record, which holds an exclusive flock on
+the record across read, mutate and write, so a lost update is impossible rather than
+unlikely. tests/server_control.py proves it by racing two writers at one record.
+
+Generation runs one job at a time on a single worker thread, because apply_gate's
+snapshot is global state and two concurrent gate runs would each see the other's
+files as unregistered writes. A queued row says so while it waits.
+
+A record whose folder has a job running is not tickable, and the page says why. The
+lock protects a write; it cannot protect a tick made in the middle of a thirty second
+generation that is going to rewrite the same document from its own copy.
+"""
+import argparse
+import html
+import json
+import mimetypes
+import os
+import queue
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+
+PENDING = os.path.join(ROOT, "job-content", "_pending.json")
+PY = sys.executable
+
+# The selection a generate run needs. The server does not invent these: choosing
+# which entries survive a cut is the judgment this loop exists to support, so the
+# paste form carries them as editable defaults and the row records what was used.
+DEFAULTS = {
+    "rank": "hackmarket,technologies,homeability,mlcompiler,cris",
+    "prefer": "languages,infrastructure,data,systems_ml",
+    "coursework": ("Data Structures \\& Algorithms, Advanced Programming, "
+                   "Discrete Mathematics, Probability \\& Statistics, Linear Algebra"),
+    "primary": "fullstack",
+    "secondary": "ai_ml",
+}
+
+JOBS = {}                      # id -> {step, state, error, folder, gate}
+JOBS_LOCK = threading.Lock()
+WORK = queue.Queue()
+RUNNING_FOLDERS = set()
+
+
+# --------------------------------------------------------------------------
+# rows
+# --------------------------------------------------------------------------
+
+def rebuild_pending():
+    """Every row a cohort run could not turn into a folder. -> count written.
+
+    Read out of the cohort fetch logs, which already record why each row stopped.
+    A fetch failure is the actionable one: the posting exists and a human can copy
+    it. Ineligible and capped rows are listed too, so the page accounts for every
+    row in the batch rather than quietly dropping the ones nothing can be done
+    about.
+    """
+    import glob
+    import application
+    rows, seen = [], set()
+    for path in sorted(glob.glob(os.path.join(ROOT, "job-content",
+                                              "_cohort-*d-fetch.json"))):
+        cohort = os.path.basename(path).split("-")[1].rstrip("d")
+        for row in json.load(open(path, encoding="utf-8")):
+            if row["state"] in ("fetched", "already generated"):
+                continue
+            job = application.Job.for_posting(row["company"], row["title"])
+            if os.path.exists(job.record):
+                continue                      # it has a folder now
+            key = job.name.lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            rows.append({"company": row["company"], "title": row["title"],
+                         "url": row["url"], "state": row["state"],
+                         "detail": row["detail"], "cohort": int(cohort),
+                         "folder": job.name})
+    with open(PENDING, "w", encoding="utf-8") as f:
+        json.dump(rows, f, indent=2)
+        f.write("\n")
+    return len(rows)
+
+
+def load_pending():
+    if not os.path.exists(PENDING):
+        return []
+    with open(PENDING, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def row_status(rec, job):
+    if rec.get("status") == "closed":
+        return "closed"
+    if not os.path.exists(job.jd):
+        return "no JD"
+    if (rec.get("gate") or {}).get("result") == "passed":
+        return "generated"
+    return "staged"
+
+
+def rows():
+    """Every row the queue knows about: real folders first, then pending."""
+    import application
+    import send_queue
+    out = []
+    for job in application.all_jobs():
+        rec = job.read_record()
+        if not rec:
+            continue
+        fit, why = send_queue.fit_score(rec)
+        res = rec.get("resume") or {}
+        people = (rec.get("outreach") or {}).get("assigned_contacts") or []
+        out.append({
+            "kind": "folder", "folder": job.name,
+            "company": rec.get("company", ""), "role": rec.get("role", ""),
+            "status": row_status(rec, job),
+            "closed_reason": rec.get("closed_reason"),
+            "cohort": (rec.get("listing") or {}).get("age_days_at_fetch"),
+            "fit": fit, "fit_why": why,
+            "pages": res.get("pages"), "fill": res.get("fill"),
+            "gate": (rec.get("gate") or {}).get("result"),
+            "gate_at": (rec.get("gate") or {}).get("at"),
+            "url": rec.get("source_url") or "",
+            "contacts": len(people),
+            "verified": sum(1 for p in people
+                            if p.get("channel") != "email"
+                            or p.get("verification") == "verified"),
+            "sendable": sum(1 for p in people
+                            if p.get("channel") == "email"
+                            and p.get("verification") == "verified"),
+            "applied": bool(rec.get("applied_at")), "applied_at": rec.get("applied_at"),
+            "emailed": "email" in ((rec.get("outreach") or {}).get("sent_channels") or []),
+            "linkedin": "linkedin" in ((rec.get("outreach") or {}).get("sent_channels") or []),
+            "followed_up": bool(rec.get("followed_up_at")),
+            "followup_date": (rec.get("outreach") or {}).get("followup_date"),
+            "files": {k: os.path.relpath(v, ROOT) for k, v in (
+                ("resume", job.resume_pdf), ("letter", job.cover_pdf),
+                ("questions", job.questions), ("outreach", job.outreach))
+                if os.path.exists(v)},
+            "running": job.name in RUNNING_FOLDERS,
+        })
+    for p in load_pending():
+        out.append({
+            "kind": "pending", "folder": p["folder"], "company": p["company"],
+            "role": p["title"], "status": {"fetch failed": "no JD"}.get(
+                p["state"], p["state"]),
+            "detail": p.get("detail", ""), "cohort": p.get("cohort"),
+            "url": p.get("url", ""), "fit": None, "contacts": 0, "verified": 0,
+            "sendable": 0, "files": {}, "running": p["folder"] in RUNNING_FOLDERS,
+        })
+    out.sort(key=lambda r: ((0, r["cohort"]) if r.get("cohort") is not None else (1, 0),
+                            -(r.get("fit") or 0), r["company"], r["role"]))
+    return out
+
+
+# --------------------------------------------------------------------------
+# the paste pipeline, run on existing scripts
+# --------------------------------------------------------------------------
+
+def set_job(jid, **kw):
+    with JOBS_LOCK:
+        JOBS.setdefault(jid, {}).update(kw)
+
+
+def worker():
+    """One job at a time. apply_gate's snapshot is global, so two gate runs would
+    each see the other's output as an unregistered write."""
+    while True:
+        jid, payload = WORK.get()
+        folder = payload["folder"]
+        RUNNING_FOLDERS.add(folder)
+        try:
+            run_pipeline(jid, payload)
+        except Exception as exc:                      # noqa: BLE001
+            set_job(jid, state="failed", error=f"{type(exc).__name__}: {exc}")
+        finally:
+            RUNNING_FOLDERS.discard(folder)
+            WORK.task_done()
+
+
+def run_pipeline(jid, p):
+    """paste_jd, then generate, then apply_gate. Every step is an existing script
+    invoked as it would be by hand; nothing here reimplements one of them."""
+    folder = p["folder"]
+
+    set_job(jid, step="paste_jd", state="running")
+    argv = [PY, os.path.join(ROOT, "scripts", "paste_jd.py"), "--job", folder,
+            "--company", p["company"], "--role", p["role"], "--url", p.get("url", "")]
+    if p.get("cohort") not in (None, ""):
+        argv += ["--cohort", str(p["cohort"])]
+    proc = subprocess.run(argv, input=p["text"], capture_output=True, text=True,
+                          cwd=ROOT)
+    if proc.returncode != 0:
+        return set_job(jid, state="failed",
+                       error=(proc.stderr or proc.stdout).strip()[:600])
+
+    set_job(jid, step="generate", state="running")
+    proc = subprocess.run(
+        [PY, os.path.join(ROOT, "scripts", "generate.py"), "--job", folder,
+         "--rank", p.get("rank") or DEFAULTS["rank"],
+         "--prefer", p.get("prefer") or DEFAULTS["prefer"],
+         "--coursework", p.get("coursework") or DEFAULTS["coursework"],
+         "--primary", p.get("primary") or DEFAULTS["primary"],
+         "--secondary", p.get("secondary") or DEFAULTS["secondary"]],
+        capture_output=True, text=True, cwd=ROOT)
+    if proc.returncode != 0:
+        return set_job(jid, state="failed",
+                       error=(proc.stderr or proc.stdout).strip()[:600])
+
+    set_job(jid, step="apply_gate", state="running")
+    subprocess.run([PY, os.path.join(ROOT, "scripts", "apply_gate.py"), "--snapshot"],
+                   capture_output=True, cwd=ROOT)
+    proc = subprocess.run(
+        [PY, os.path.join(ROOT, "scripts", "apply_gate.py"), "--run", "--job", folder],
+        capture_output=True, text=True, cwd=ROOT)
+    blob = proc.stdout + proc.stderr
+    if proc.returncode != 0:
+        # A gate refusal is a result, not a crash. The letter is a scaffold until
+        # it is written, and that is the usual reason a fresh folder does not pass.
+        tail = [l for l in blob.splitlines() if l.strip()][-6:]
+        return set_job(jid, step="apply_gate", state="gate-failed",
+                       error="\n".join(tail)[:600])
+    set_job(jid, step="done", state="passed", gate="passed")
+
+
+# --------------------------------------------------------------------------
+# http
+# --------------------------------------------------------------------------
+
+def tick(folder, field, value):
+    """A tick IS the data. applied_at and sent_at come from here and nowhere else,
+    and followup-window is enforced against sent_at."""
+    import application
+    import datetime
+    if folder in RUNNING_FOLDERS:
+        raise ValueError("a generation job is running on this folder; try again "
+                         "when it finishes")
+    today = datetime.date.today().isoformat()
+    due = (datetime.date.today() + datetime.timedelta(days=6)).isoformat()
+
+    def mutate(d):
+        out = d.setdefault("outreach", {})
+        chans = set(out.get("sent_channels") or [])
+        if field == "applied":
+            d["applied_at"] = today if value else None
+        elif field in ("emailed", "linkedin"):
+            chans.add(field) if value else chans.discard(field)
+            out["sent_channels"] = sorted(chans)
+            if chans:
+                d["sent_at"] = d.get("sent_at") or today
+                out["followup_date"] = out.get("followup_date") or due
+            else:
+                d["sent_at"] = None
+                out["followup_date"] = None
+        elif field == "followed_up":
+            d["followed_up_at"] = today if value else None
+        else:
+            raise ValueError(f"unknown field {field!r}")
+
+    return application.Job(folder).update_record(mutate)
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def _send(self, code, body, ctype="application/json"):
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body).encode()
+        elif isinstance(body, str):
+            body = body.encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        parts = urllib.parse.urlparse(self.path)
+        if parts.path == "/":
+            return self._send(200, PAGE, "text/html; charset=utf-8")
+        if parts.path == "/api/rows":
+            return self._send(200, {"rows": rows(), "defaults": DEFAULTS})
+        if parts.path.startswith("/api/job/"):
+            jid = parts.path.rsplit("/", 1)[-1]
+            with JOBS_LOCK:
+                return self._send(200, JOBS.get(jid, {"state": "unknown"}))
+        if parts.path == "/file":
+            rel = urllib.parse.parse_qs(parts.query).get("path", [""])[0]
+            full = os.path.realpath(os.path.join(ROOT, rel))
+            base = os.path.realpath(os.path.join(ROOT, "job-content"))
+            # Anything outside job-content is not this server's to hand out, and
+            # ".." in a query string is the oldest trick there is.
+            if not full.startswith(base + os.sep) or not os.path.isfile(full):
+                return self._send(404, {"error": "no such file under job-content"})
+            ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
+            with open(full, "rb") as f:
+                return self._send(200, f.read(), ctype)
+        return self._send(404, {"error": "no such route"})
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            payload = json.loads(self.rfile.read(length) or b"{}")
+        except json.JSONDecodeError:
+            return self._send(400, {"error": "body is not JSON"})
+        parts = urllib.parse.urlparse(self.path)
+        if parts.path == "/api/tick":
+            try:
+                tick(payload["folder"], payload["field"], bool(payload["value"]))
+            except (ValueError, KeyError) as exc:
+                return self._send(409, {"error": str(exc)})
+            return self._send(200, {"ok": True})
+        if parts.path == "/api/paste":
+            text = payload.get("text") or ""
+            if len(text.split()) < 250:
+                return self._send(400, {"error": (
+                    f"{len(text.split())} words, below the 250 word floor. That is "
+                    f"page chrome rather than a posting; the floor is the fetcher's "
+                    f"and it is not lowered for a paste.")})
+            jid = f"j{int(time.time()*1000)}"
+            set_job(jid, step="queued", state="queued", folder=payload["folder"])
+            WORK.put((jid, payload))
+            return self._send(200, {"job": jid})
+        return self._send(404, {"error": "no such route"})
+
+
+PAGE = r"""<!doctype html><html><head><meta charset="utf-8">
+<title>job queue</title><style>
+:root{--bg:#fff;--fg:#111;--mut:#666;--line:#e2e2e2;--ok:#0a7f3f;--bad:#b00020;--warn:#a15c00}
+@media (prefers-color-scheme:dark){:root{--bg:#141414;--fg:#eee;--mut:#999;--line:#333}}
+*{box-sizing:border-box}body{margin:0;padding:18px;background:var(--bg);color:var(--fg);
+font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace}
+h1{font-size:15px;margin:0 0 4px}p.sub{color:var(--mut);margin:0 0 14px}
+table{border-collapse:collapse;width:100%}th{text-align:left;font-weight:600;
+border-bottom:1px solid var(--line);padding:6px 8px;color:var(--mut);font-size:11px;
+text-transform:uppercase;letter-spacing:.04em}
+td{border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top}
+tr.pending td{background:color-mix(in srgb,var(--warn) 7%,transparent)}
+.role{font-weight:600}.mut{color:var(--mut)}
+.pill{display:inline-block;padding:1px 6px;border-radius:9px;font-size:11px;border:1px solid var(--line)}
+.generated{color:var(--ok);border-color:var(--ok)}.nojd{color:var(--warn);border-color:var(--warn)}
+.closed{color:var(--mut)}.ineligible,.capped{color:var(--bad);border-color:var(--bad)}
+a{color:inherit}button{font:inherit;cursor:pointer}
+textarea{width:100%;height:90px;font:12px ui-monospace,Menlo,monospace}
+input[type=text]{width:100%;font:12px ui-monospace,Menlo,monospace}
+.paste{padding:8px;border:1px dashed var(--line);margin-top:6px}
+.err{color:var(--bad);white-space:pre-wrap}
+.run{color:var(--warn)}
+</style></head><body>
+<h1>job queue</h1>
+<p class="sub">A view over job-content/*/application.json, which stays the only store.
+Ticks write straight to the record. This server generates and stages; it never sends.</p>
+<div id="root">loading</div>
+<script>
+let DEF={};
+function esc(s){return (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function pill(s){const c={'generated':'generated','no JD':'nojd','ineligible':'ineligible','capped':'capped','closed':'closed'}[s]||'';return `<span class="pill ${c}">${esc(s)}</span>`}
+async function load(){
+  const d=await (await fetch('/api/rows')).json(); DEF=d.defaults;
+  const rs=d.rows;
+  let h=`<table><thead><tr><th>status</th><th>role</th><th>coh</th><th>fit</th>
+  <th>pages/fill</th><th>gate</th><th>files</th><th>contacts</th>
+  <th>applied</th><th>emailed</th><th>li</th><th>f/u</th></tr></thead><tbody>`;
+  for(const r of rs){
+    const f=r.files||{};
+    const links=Object.keys(f).map(k=>`<a href="/file?path=${encodeURIComponent(f[k])}" target="_blank">${k}</a>`).join(' ');
+    const cn=r.kind==='folder'?`${r.contacts} <span class="mut">(${r.sendable} sendable)</span>`:'';
+    const tick=(fld,on)=>r.kind!=='folder'?'':
+      `<input type="checkbox" ${on?'checked':''} ${r.running?'disabled':''} onchange="tick('${esc(r.folder)}','${fld}',this.checked,this)">`;
+    h+=`<tr class="${r.kind==='pending'?'pending':''}" id="row-${esc(r.folder)}">
+      <td>${pill(r.status)}${r.running?' <span class="run">running</span>':''}</td>
+      <td><div class="role">${esc(r.role)}</div><div class="mut">${esc(r.company)}</div>
+          ${r.closed_reason?`<div class="mut">${esc(r.closed_reason)}</div>`:''}
+          ${r.detail?`<div class="mut">${esc(r.detail)}</div>`:''}
+          ${r.status==='no JD'&&r.url?pasteBox(r):''}
+          <div class="err" id="err-${esc(r.folder)}"></div></td>
+      <td>${r.cohort==null?'':r.cohort+'d'}</td><td>${r.fit==null?'':r.fit}</td>
+      <td>${r.pages==null?'':r.pages+' / '+(r.fill==null?'':r.fill)}</td>
+      <td>${esc(r.gate||'')}</td><td>${links}</td><td>${cn}</td>
+      <td>${tick('applied',r.applied)}</td><td>${tick('emailed',r.emailed)}</td>
+      <td>${tick('linkedin',r.linkedin)}</td><td>${tick('followed_up',r.followed_up)}</td>
+    </tr>`;
+  }
+  document.getElementById('root').innerHTML=h+'</tbody></table>';
+}
+function pasteBox(r){
+  return `<div class="paste">
+   <a href="${esc(r.url)}" target="_blank">open the posting</a>
+   <div class="mut">copy the text, paste it below, then submit</div>
+   <textarea id="t-${esc(r.folder)}" placeholder="paste the posting here"></textarea>
+   <div class="mut">rank</div><input type="text" id="rank-${esc(r.folder)}" value="${esc(DEF.rank)}">
+   <div class="mut">prefer</div><input type="text" id="pref-${esc(r.folder)}" value="${esc(DEF.prefer)}">
+   <div class="mut">coursework</div><input type="text" id="cw-${esc(r.folder)}" value="${esc(DEF.coursework)}">
+   <div class="mut">primary</div><input type="text" id="pri-${esc(r.folder)}" value="${esc(DEF.primary)}">
+   <button onclick="submitPaste('${esc(r.folder)}','${esc(r.company)}','${esc(r.role)}','${esc(r.url)}',${r.cohort==null?'null':r.cohort})">generate</button>
+  </div>`;
+}
+async function tick(folder,field,value,el){
+  const res=await fetch('/api/tick',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({folder,field,value})});
+  if(!res.ok){const e=await res.json();el.checked=!value;
+    document.getElementById('err-'+folder).textContent=e.error;return}
+  load();
+}
+async function submitPaste(folder,company,role,url,cohort){
+  const g=id=>document.getElementById(id+'-'+folder).value;
+  const err=document.getElementById('err-'+folder); err.textContent='';
+  const res=await fetch('/api/paste',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({folder,company,role,url,cohort,text:g('t'),rank:g('rank'),
+      prefer:g('pref'),coursework:g('cw'),primary:g('pri')})});
+  const d=await res.json();
+  if(!res.ok){err.textContent=d.error;return}
+  poll(d.job,folder);
+}
+async function poll(jid,folder){
+  const err=document.getElementById('err-'+folder);
+  const s=await (await fetch('/api/job/'+jid)).json();
+  err.innerHTML=`<span class="run">${esc(s.step||s.state)}</span>`;
+  if(s.state==='queued'||s.state==='running'){setTimeout(()=>poll(jid,folder),1200);return}
+  if(s.state==='passed'){err.textContent='';load();return}
+  err.textContent=(s.state==='gate-failed'?'gate refused:\n':'failed:\n')+(s.error||'');
+  load();
+}
+load(); setInterval(load, 15000);
+</script></body></html>"""
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
+    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--rebuild-pending", action="store_true")
+    ap.add_argument("--once", action="store_true", help="print the rows and exit")
+    args = ap.parse_args()
+
+    if args.rebuild_pending:
+        print(f"wrote {os.path.relpath(PENDING, ROOT)}: {rebuild_pending()} row(s)")
+    if args.once:
+        for r in rows():
+            print(f"  {r['status']:<10} {str(r.get('fit')):<4} "
+                  f"{r['company'][:18]:<19} {r['role'][:44]}")
+        return 0
+
+    threading.Thread(target=worker, daemon=True).start()
+    # 127.0.0.1, never 0.0.0.0. Binding the wildcard would put a control surface for
+    # the user's applications on every interface of whatever network he is on.
+    srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    print(f"queue on http://127.0.0.1:{args.port}  (127.0.0.1 only; ctrl-c to stop)")
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        print("\nstopped")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

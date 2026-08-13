@@ -93,6 +93,16 @@ the repo wins.
 - Tectonic is not an acceptable substitute for `pdflatex`. Font resolution differs.
 - The ML load predictor, the heuristic writing checks, and a synthetic fixture to
   exercise an unexercised path were all considered and rejected. Do not revive them.
+- The work queue is SERVED, not generated. A workbook was a second copy of the
+  truth that went stale on every record change, and it was lossy in the other
+  direction too: Numbers imports .xlsx rather than editing it, so a morning of ticks
+  was saved into a .numbers document the loop could not read. Two views with one of
+  them lossy is worse than one view. There is no second store and no import step.
+- Concurrency is a FILE LOCK, not a single-writer rule. Two writers genuinely exist,
+  a batch script and the server; "only run one at a time" is a convention and this
+  repo does not accept a rule that cannot be demonstrated failing.
+- The server generates and stages. It has no mail client and no outbound call, and
+  the control asserts their absence rather than trusting the reading.
 - An employer's application cap is a fact about the employer, not a preference.
   ByteDance takes two; five more were deleted rather than left open. The cap lives in
   `[applications]` and is enforced where folders are created and where they are

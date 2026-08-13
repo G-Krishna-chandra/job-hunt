@@ -32,6 +32,6 @@ tests/fixtures/pdf/*.log
 # --fit scratch renders
 .fit-work/
 
-# The work queue is a binary artifact that the user edits by hand. It is regenerated
-# by `make queue`, which preserves his ticks, so it is not tracked.
-job-content/_QUEUE.xlsx
+# The work queue is served now rather than generated, so there is no artifact to
+# ignore. job-content/_pending.json IS tracked: it is the list of postings still to
+# be pasted, and losing it would lose the URLs.

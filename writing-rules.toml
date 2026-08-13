@@ -373,9 +373,9 @@ scope = "source"
 # the writing rules to check, and the cells that hold prose hold it by reference,
 # because the letters and drafts stay in files that ARE linted.
 [[artifacts.registry]]
-pattern = "job-content/_QUEUE.xlsx"
-kind = "the work queue the user ticks; status columns survive a rebuild"
-scope = "binary"
+pattern = "job-content/_pending.json"
+kind = "rows with no folder yet: their URL, and why the fetch stopped"
+scope = "input"
 
 [[artifacts.registry]]
 pattern = "job-content/_send-queue.md"
@@ -889,7 +889,7 @@ id = "no-auto-send"
 status = "declared"
 title = "Never auto-submit an application or auto-send an email"
 sources = [
-  { file = "CLAUDE.md", line = 263, quote = "Automate everything up to the moment of submissi" },
+  { file = "CLAUDE.md", line = 276, quote = "Automate everything up to the moment of submissi" },
   { file = ".claude/commands/apply.md", line = 53, quote = "Do NOT submit the application or send anything." },
 ]
 reason = "A property of operator behaviour, not of file contents."

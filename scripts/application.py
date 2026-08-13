@@ -22,8 +22,10 @@ cannot be trusted is TeX, which mishandles spaces in filenames, so rendering cop
 the source to a safe name inside a scratch directory first. See render_pdf below.
 """
 import argparse
+import contextlib
 import csv
 import datetime
+import fcntl
 import glob
 import json
 import os
@@ -31,6 +33,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -89,14 +92,64 @@ class Job:
         if not os.path.exists(self.record):
             return {}
         with open(self.record, encoding="utf-8") as f:
-            return json.load(f)
+            body = f.read()
+        if not body.strip():
+            return {}          # locked into existence, not yet written
+        return json.loads(body)
+
+    @contextlib.contextmanager
+    def lock(self):
+        """Exclusive advisory lock on THIS record, for the whole read-modify-write.
+
+        Two writers now exist: a batch script in a terminal, and the queue server
+        answering a tick. Without a lock the loser's change is not corrupted, it is
+        silently discarded, which is the failure mode that already cost four live
+        records once.
+
+        The lock is taken on the record file itself rather than on a sidecar, so it
+        creates no path the artifact registry has never heard of. flock is advisory
+        and per open file description, which is exactly the scope wanted: it binds
+        every writer that goes through this class, and this class is the only way
+        anything in this repo writes a record.
+        """
+        self.ensure()
+        fh = open(self.record, "a+", encoding="utf-8")
+        try:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            yield self
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            fh.close()
 
     def write_record(self, data):
+        """Atomic. A reader never sees a half written record, and a crash mid-write
+        leaves the previous one rather than a truncated one."""
         self.ensure()
-        with open(self.record, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, sort_keys=False)
-            f.write("\n")
+        fd, tmp = tempfile.mkstemp(dir=self.dir, prefix=".record-", suffix=".json")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2, sort_keys=False)
+                f.write("\n")
+            os.replace(tmp, self.record)
+        except BaseException:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            raise
         return self.record
+
+    def update_record(self, mutate):
+        """Read, mutate, write, with the lock held across all three. -> the record.
+
+        This is the only safe way to change one field of a record that something
+        else may also be writing. write_record alone is atomic but still loses an
+        update: two writers each read the old copy and the second overwrites the
+        first's change with a document that never contained it.
+        """
+        with self.lock():
+            data = self.read_record()
+            mutate(data)
+            self.write_record(data)
+            return data
 
 
 def all_jobs(cfg=None):
