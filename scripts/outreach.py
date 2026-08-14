@@ -134,6 +134,19 @@ def plain_title(role):
 
 
 def company_slug(company):
+    """-> the LinkedIn company slug, declared where the derived one is wrong.
+
+    Deriving it from the name is right for most employers and actively wrong for the
+    ambiguous ones, which are exactly the ones a fallback search is needed for. "Rho"
+    derives to /company/rho, which is a different organisation; this employer is
+    /company/rhobusiness. Sending the user to a competitor's people page when his
+    first contact does not answer is worse than sending him nowhere.
+    """
+    import application
+    declared = (application.load_config().get("outreach", {})
+                .get("company_slugs") or {})
+    if company in declared:
+        return declared[company]
     return re.sub(r"[^a-z0-9]+", "-", company.lower()).strip("-")
 
 
@@ -159,10 +172,17 @@ def linkedin_links(company, role):
     from the name and is therefore a guess, so the paste string comes too: if the URL
     misses, the search box always works.
     """
+    import application
     title = plain_title(role)
     url = (f"https://www.linkedin.com/company/{company_slug(company)}/people/?"
            + urllib.parse.urlencode({"keywords": title}))
-    return url, f'"{company}" {title}'
+    # A bare company name is not always a search. "Rho" returns a Greek letter, a
+    # surname and a clinical research firm, so an employer whose name collides
+    # declares the words that pin the search to it.
+    hint = (application.load_config().get("outreach", {})
+            .get("search_hints") or {}).get(company)
+    paste = f'"{company}" {hint} {title}' if hint else f'"{company}" {title}'
+    return url, paste
 
 
 def assemble(parts, cap=NOTE_CAP):

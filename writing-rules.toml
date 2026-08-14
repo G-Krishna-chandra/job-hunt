@@ -312,6 +312,20 @@ verification_values = ["commit-sourced", "verified", "guess", "dead"]
 # surrounding paragraphs and nobody copies it into an inbox.
 message_glob = "job-content/*/outreach.md"
 
+
+[outreach.company_slugs]
+# The LinkedIn company slug, where deriving it from the name gives the wrong
+# employer. Only ambiguous names need an entry; the rest derive correctly.
+"Rho" = "rhobusiness"
+# "Exa Labs" derives to /company/exa-labs, which is Exa Laboratories, a
+# different company; this employer is Exa, formerly Metaphor.
+"Exa Labs" = "exa-ai"
+
+[outreach.search_hints]
+# Words that pin a fallback search to the right employer, for a name that collides
+# with a common word, a surname or another organisation.
+"Rho" = "business banking startups"
+"Exa Labs" = "search API for AI, formerly Metaphor"
 [applications]
 default_cap = 0
 

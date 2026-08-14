@@ -369,6 +369,32 @@ def main():
     report(results, "a strong identification outranks a weak one",
            out["Acme - SWE"][0]["who"] == "Fully Named", out["Acme - SWE"][0]["who"])
 
+    # A declared LinkedIn slug, and the derived one still deriving. The fallback
+    # search is what the user uses when his first contact does not answer, so an
+    # ambiguous name pointing at the wrong employer sends him to a competitor.
+    url_rho, paste_rho = outreach.linkedin_links("Rho", "Quantitative Analyst Intern")
+    report(results, "a declared company slug overrides the derived one",
+           "/company/rhobusiness/" in url_rho and "/company/rho/" not in url_rho,
+           url_rho.split("?")[0])
+    url_nm, _ = outreach.linkedin_links("Northwestern Mutual", "Quant Analyst Intern")
+    report(results, "an undeclared company still derives its slug",
+           "/company/northwestern-mutual/" in url_nm, url_nm.split("?")[0])
+    report(results, "an ambiguous name carries its disambiguating words",
+           "business banking startups" in paste_rho, paste_rho)
+    # And the negative: strip the declaration and the wrong slug comes back, which is
+    # what proves the override is doing the work rather than the name happening to
+    # derive correctly.
+    import application as _app
+    _real = _app.load_config
+    _app.load_config = lambda *a, **k: {"outreach": {}}
+    try:
+        bare, bare_paste = outreach.linkedin_links("Rho", "Quantitative Analyst Intern")
+    finally:
+        _app.load_config = _real
+    report(results, "without the declaration the slug is wrong, so it is load-bearing",
+           "/company/rho/" in bare and "business banking" not in bare_paste,
+           bare.split("?")[0])
+
     print()
     if all(results):
         print(f"OUTREACH CONTROL: PASSED ({len(results)} controls)")
