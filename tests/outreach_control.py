@@ -81,18 +81,39 @@ def main():
     #    the floor gates outreach and applying does not wait on it, so a gated
     #    folder with nobody assigned is ready to submit and is counted separately.
     unstaffed = [n for n, got in assigned.items() if not got]
-    thin = {n: len(got) for n, got in assigned.items() if 0 < len(got) < 3}
+    # A shortfall is only a DEFECT when the company had the people and the dealer
+    # failed to spread them. Quantbot is one small firm with six requisitions: no
+    # distribution of eleven people gives all six three each, and asserting it
+    # would be asserting that the world contains more Quantbot employees.
+    import outreach_build
+    supply = {co: len(v) for co, v in outreach_build.load_contacts().items()}
+    per_co = {}
+    for j in live:
+        per_co.setdefault(j.read_record().get("company"), []).append(j.name)
+    starved = {n for co, names in per_co.items()
+               for n in names if supply.get(co, 0) < 3 * len(names)}
+    thin = {n: len(got) for n, got in assigned.items()
+            if 0 < len(got) < 3 and n not in starved}
     report(results, "every staffed application has at least three contacts",
            not thin,
            "; ".join(f"{n[:20]}={c}" for n, c in thin.items())[:44]
-           or f"{len(unstaffed)} unstaffed, awaiting a staffing pass")
+           or f"{len(unstaffed)} unstaffed, {len(starved)} short of supply")
 
     # 3. engineers and a recruiter, not three of one kind
+    # Same rule for the mix: a company with one recruiter and six requisitions
+    # cannot give each of them one, and that is a fact about the company.
+    recruiters = {co: sum(1 for p in v
+                          if outreach_build.classify_kind(p) != "engineer")
+                  for co, v in outreach_build.load_contacts().items()}
     onekind = [n for n, got in assigned.items()
                if got and not any(p["kind"] != "engineer" for p in got)]
+    unavoidable = {n for co, names in per_co.items()
+                   for n in names if recruiters.get(co, 0) < len(names)}
+    avoidable = [n for n in onekind if n not in unavoidable]
     report(results, "each application mixes engineers with a recruiter",
-           len(onekind) <= 2,
-           f"{len(onekind)} without one: " + "; ".join(n[:26] for n in onekind)[:40])
+           not avoidable,
+           f"{len(onekind)} without one, {len(onekind) - len(avoidable)} because "
+           f"the company has too few recruiters")
 
     # 4. one message per assigned person, and nobody else's body in the folder
     stray, unnamed = [], []
@@ -154,7 +175,23 @@ def main():
             # this fire on the word Financial. Derived from the record rather
             # than from a hardcoded list, which went stale the moment a new
             # employer arrived.
-            company_words = set(re.split(r"\W+", rec["company"].lower()))
+            # The company's own name and the ROLE's words are not "their work".
+            # Every note names both, and a recruiter headline that repeats either,
+            # "Senior Recruiter, Quantitative Trading" against a Quantitative
+            # Trading Intern req, made this fire on the word it shares with the job
+            # it is recruiting for.
+            # Words the TEMPLATE already contains are ours, not theirs. "I applied
+            # for the ..." shares "applied" with a headline reading "Applied
+            # Machine Learning", and the overlap said we had named her work when
+            # what we had done was conjugate a verb. Computed from a note rendered
+            # for a person with no headline at all, so it is the fixed scaffolding
+            # and nothing else, plus the company and role every note states.
+            blank = dict(person, headline=None, mention=None)
+            _h, template, _f = outreach.build_message(rec["company"], rec["role"],
+                                                      blank, hook)
+            company_words = set(re.split(r"\W+", template.lower()))
+            company_words |= set(re.split(r"\W+", rec["company"].lower()))
+            company_words |= set(re.split(r"\W+", rec["role"].lower()))
             headline_words = {w for w in re.split(r"\W+",
                               (person.get("headline") or "").lower())
                               if len(w) > 4} - company_words

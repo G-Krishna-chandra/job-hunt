@@ -275,7 +275,7 @@ def rows():
             "running": job.name in RUNNING_FOLDERS,
             "dismissed": rec.get("status") in ("closed", "dismissed"),
             "bounced": len((rec.get("outreach") or {}).get("bounced") or []),
-            "profiles": sum(1 for p in people if p.get("channel") == "linkedin"),
+            "profiles": sum(1 for p in people if p.get("url")),
             "unsent": sum(1 for p in people
                           if (p.get("email") or p.get("url"))
                           and not p.get("sent_at")),

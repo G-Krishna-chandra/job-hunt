@@ -129,6 +129,9 @@ def assign_contacts(company, entries, people, per_app=3):
     # A dead address with no profile behind it is not a contact, it is a record that
     # this person cannot be reached. Kept in the file so the address is not
     # rediscovered next month, kept OUT of the pool so it is never assigned again.
+    import application as _app
+    floor = (_app.load_config().get("outreach", {})
+             .get("min_profiles_per_posting", 5))
     pool = [c for c in (as_contact(p) for p in people)
             if c.get("url") or c.get("verification") != "dead"]
     unreachable = [p["name"] for p in people
@@ -139,11 +142,12 @@ def assign_contacts(company, entries, people, per_app=3):
     out = {job.name: [] for _row, job in entries}
     spent = set()
 
-    def pick_for(job, want_recruiter):
+    def pick_for(job, want_recruiter, want_channel=None):
         role = job.read_record().get("role", "")
         free = [(i, p) for i, p in enumerate(pool)
                 if i not in spent
-                and not (want_recruiter and p["kind"] == "engineer")]
+                and not (want_recruiter and p["kind"] == "engineer")
+                and not (want_channel == "linkedin" and not p.get("url"))]
         if not free:
             free = [(i, p) for i, p in enumerate(pool) if i not in spent]
         if not free:
@@ -172,22 +176,34 @@ def assign_contacts(company, entries, people, per_app=3):
     # Anyone left over goes to the application holding the fewest ADDRESSES, not
     # the fewest people. A LinkedIn-only contact does not give a posting a third
     # address, and ByteDance is meant to have three per posting.
+    # Leftovers go where the shortfall is, and the shortfall has two shapes: an
+    # application short of ADDRESSES cannot be emailed, one short of PROFILES cannot
+    # be reached on LinkedIn. Dealing on addresses alone gave one ByteDance req eight
+    # profiles and its sibling one.
     jobs = {job.name: job for _row, job in entries}
+    n_li = lambda n: sum(1 for p in out[n] if p.get("url"))
+    n_em = lambda n: sum(1 for p in out[n] if p["channel"] == "email")
     while len(spent) < len(pool):
-        name = min(out, key=lambda n: (
-            sum(1 for p in out[n] if p["channel"] == "email"), len(out[n]), n))
-        person = pick_for(jobs[name], False)
+        free_li = any(p["channel"] == "linkedin" for i, p in enumerate(pool)
+                      if i not in spent)
+        below = [n for n in out if n_li(n) < floor]
+        if free_li and below:
+            name = min(below, key=lambda n: (n_li(n), len(out[n]), n))
+            want = "linkedin"
+        else:
+            name = min(out, key=lambda n: (n_em(n), len(out[n]), n))
+            want = None
+        person = pick_for(jobs[name], False, want_channel=want)
         if not person:
             break
         out[name].append(person)
 
     # The LinkedIn floor is separate from the contact floor: an email address is not
     # a profile, and a posting reached only by mail has nobody to connect to.
-    import application as _app
-    floor = (_app.load_config().get("outreach", {})
-             .get("min_profiles_per_posting", 5))
-    thin_li = {n: sum(1 for p in got if p["channel"] == "linkedin")
-               for n, got in out.items()}
+    # A profile is a person with a LinkedIn URL, whether or not an address for the
+    # same person is also known. Counting only the ones reached BY LinkedIn made a
+    # contact with both count as neither.
+    thin_li = {n: sum(1 for p in got if p.get("url")) for n, got in out.items()}
     below = {n: c for n, c in thin_li.items() if c < floor}
     if below:
         print(f"      {len(below)} application(s) at {company} are below the "
