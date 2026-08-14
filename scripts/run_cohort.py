@@ -96,6 +96,47 @@ ADVANCED_DEGREE = re.compile(
     r"|\brequires?\s+a\s+(?:ph\.?d|doctorate|master'?s)\b")
 
 
+# Work authorisation is a fact about WHERE, and nothing in this loop was reading it.
+# the user is an F-1 student in the United States: CPT and OPT authorise work IN THE
+# US and nowhere else, so a Montreal or London requisition needs a Canadian or UK
+# permit an employer would have to sponsor, which is a different conversation from
+# the one every draft in this repo is having. Eleven gated postings were outside the
+# US when this was added, three of them Autodesk reqs that had just been capped and
+# staffed to five profiles each.
+#
+# Matched on the LISTING's location rather than the posting text, because the text
+# often never says: Marshall Wace's restriction is in its title, "Imperial 6 month
+# placement", and its body says nothing at all.
+NON_US = re.compile(
+    r"(?i)\b(london|manchester|edinburgh|united kingdom|england|scotland"
+    r"|toronto|montr.al|vancouver|ottawa|calgary|waterloo, on|canada"
+    r"|dublin|ireland|singapore|hong kong|tokyo|japan|sydney|australia"
+    r"|bangalore|bengaluru|hyderabad|pune|mumbai|delhi|india"
+    r"|berlin|munich|paris|amsterdam|zurich|zug|madrid|barcelona|stockholm"
+    r"|shanghai|beijing|shenzhen|seoul|tel aviv|dubai)\b")
+
+
+def location_eligibility(locations):
+    """-> reason to drop, or None. Read from the listing's own location field."""
+    joined = " ".join(locations or [])
+    if not joined:
+        return None
+    m = NON_US.search(joined)
+    if not m:
+        return None
+    # A posting listing a US site as well is workable; only one with no US option
+    # at all is a stop.
+    if re.search(r"(?i)\b(usa|united states|remote, us|[A-Z]{2},? (USA|United States))\b",
+                 joined) or re.search(r", (AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|"
+                                      r"IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|"
+                                      r"NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|"
+                                      r"VT|VA|WA|WV|WI|WY)\b", joined):
+        return None
+    return (f"the posting is outside the United States ({m.group(0)}); F-1 CPT and "
+            f"OPT authorise work in the US only, so this needs a permit the employer "
+            f"would have to sponsor")
+
+
 def eligibility(jd_text):
     """-> reason to drop, or None. Read from the posting, never from the title."""
     import batch
@@ -155,7 +196,7 @@ def main():
             results.append((row, "fetch failed", error))
             print(f"  FETCH FAILED  {job.name[:64]}\n      {error}")
             continue
-        drop = eligibility(text)
+        drop = location_eligibility(row.get("locations")) or eligibility(text)
         if drop:
             results.append((row, "ineligible", drop))
             print(f"  INELIGIBLE    {job.name[:64]}\n      {drop}")

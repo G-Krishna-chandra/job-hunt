@@ -110,7 +110,8 @@ def main():
         if err:
             record(row, "fetch failed", err)
             continue
-        drop = run_cohort.eligibility(text)
+        drop = (run_cohort.location_eligibility(row.get("locations"))
+                or run_cohort.eligibility(text))
         if drop:
             record(row, "ineligible", drop)
             continue

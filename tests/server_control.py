@@ -63,11 +63,14 @@ def report(results, label, ok, detail=""):
 
 
 def post(base, path, payload):
+    # 120s, not 10. /api/letter runs the linter and then a gate, and a gate snapshot
+    # walks every artifact in the repo: at ten folders that was under a second, at a
+    # hundred it is not. The control was timing out on a route that works.
     req = urllib.request.Request(base + path, method="POST",
                                  data=json.dumps(payload).encode(),
                                  headers={"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=10) as r:
+        with urllib.request.urlopen(req, timeout=120) as r:
             return r.status, json.loads(r.read().decode())
     except urllib.error.HTTPError as e:
         return e.code, json.loads(e.read().decode())
