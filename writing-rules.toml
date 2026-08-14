@@ -273,6 +273,15 @@ questions = "application-questions.md"
 # A posting that genuinely cannot reach it says so, with the query shapes tried,
 # rather than filling slots with people unrelated to the role.
 min_profiles_per_posting = 5
+# TWO follow-ups, not one. 42 percent of replies arrive after a first email rather
+# than to it, so stopping at one leaves most of the yield on the table. Both go in
+# the SAME THREAD, so the reader has the original message under the reply and does
+# not have to remember who this is, and the second is the last: a third is not
+# persistence, it is a problem.
+followup_min_days = 5
+followup_max_days = 7
+followup2_min_days = 10
+followup2_max_days = 14
 linkedin_daily_invites = 20
 linkedin_weekly_invites = 100
 # What an address's provenance may say. ONLY `verified` is send-ready.

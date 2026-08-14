@@ -248,7 +248,8 @@ def new_record(company, role, req_id=None, source_url=None, today=None):
         "resume": {"kept": [], "cut": [], "pages": None, "fill": None},
         "cover_letter": {"included": None, "reason": None, "words": None},
         "gate": {"result": None, "at": None},
-        "outreach": {"targets": [], "followup_date": None},
+        "outreach": {"targets": [], "followup_date": None,
+                     "followup2_date": None},
     }
 
 
@@ -373,7 +374,9 @@ def main():
         today = args.today or datetime.date.today().isoformat()
         r["sent_at"] = today
         due = (datetime.date.fromisoformat(today) + datetime.timedelta(days=6)).isoformat()
+        due2 = (datetime.date.fromisoformat(today) + datetime.timedelta(days=12)).isoformat()
         r.setdefault("outreach", {})["followup_date"] = due
+        r["outreach"]["followup2_date"] = due2
         job.write_record(r)
         print(f"{job.name}: sent_at {today}, follow up on {due}")
         return 0

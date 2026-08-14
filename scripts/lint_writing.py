@@ -739,7 +739,7 @@ def _application_records(root, cfg):
 
 
 def check_followup_window(root, cfg):
-    """A sent application has a follow-up date 5 to 7 days out.
+    """A sent application has two follow-up dates, 5 to 7 and 10 to 14 days out.
 
     This was declared and unenforceable for one reason: nothing recorded a send
     date, so the gap could only be measured from the day a tracker row was added,
@@ -755,6 +755,7 @@ def check_followup_window(root, cfg):
     import datetime
     win = cfg.get("outreach", {})
     lo, hi = win.get("followup_min_days"), win.get("followup_max_days")
+    lo2, hi2 = win.get("followup2_min_days"), win.get("followup2_max_days")
     if not (lo and hi):
         return []
     findings = []
@@ -785,6 +786,33 @@ def check_followup_window(root, cfg):
                 "followup-window", path, lineno, 1,
                 f"follow-up is {gap} day(s) after the send, outside the {lo} to "
                 f"{hi} day window",
+            ))
+        # The second follow-up, where the reply rate actually is. Absent, the
+        # sequence stops one message early; outside its window it is either
+        # crowding the first or arriving after the reader has forgotten.
+        if not (lo2 and hi2):
+            continue
+        due2 = (data.get("outreach") or {}).get("followup2_date")
+        if not due2:
+            findings.append(Finding(
+                "followup-window", path, lineno, 1,
+                f"sent on {sent} with one follow-up and no second; the playbook "
+                f"says two, {lo} to {hi} days then {lo2} to {hi2}, both in the same "
+                f"thread, then stop",
+            ))
+            continue
+        try:
+            gap2 = (datetime.date.fromisoformat(due2)
+                    - datetime.date.fromisoformat(sent)).days
+        except ValueError as e:
+            findings.append(Finding("followup-window", path, lineno, 1,
+                                    f"unreadable second follow-up date: {e}"))
+            continue
+        if not lo2 <= gap2 <= hi2:
+            findings.append(Finding(
+                "followup-window", path, lineno, 1,
+                f"second follow-up is {gap2} day(s) after the send, outside the "
+                f"{lo2} to {hi2} day window",
             ))
     return findings
 

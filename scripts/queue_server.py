@@ -493,6 +493,7 @@ def contact_tick(folder, who, field, value):
         raise ValueError(f"unknown field {field!r}")
     today = datetime.date.today().isoformat()
     due = (datetime.date.today() + datetime.timedelta(days=6)).isoformat()
+    due2 = (datetime.date.today() + datetime.timedelta(days=12)).isoformat()
 
     def mutate(d):
         out = d.setdefault("outreach", {})
@@ -507,10 +508,12 @@ def contact_tick(folder, who, field, value):
                 chans.add(hit.get("channel") or "email")
                 d["sent_at"] = d.get("sent_at") or today
                 out["followup_date"] = out.get("followup_date") or due
+                out["followup2_date"] = out.get("followup2_date") or due2
             elif not any(p.get("sent_at") for p in people):
                 chans.clear()
                 d["sent_at"] = None
                 out["followup_date"] = None
+                out["followup2_date"] = None
             out["sent_channels"] = sorted(chans)
 
     return application.Job(folder).update_record(mutate)
@@ -526,6 +529,7 @@ def tick(folder, field, value):
                          "when it finishes")
     today = datetime.date.today().isoformat()
     due = (datetime.date.today() + datetime.timedelta(days=6)).isoformat()
+    due2 = (datetime.date.today() + datetime.timedelta(days=12)).isoformat()
 
     def mutate(d):
         out = d.setdefault("outreach", {})
@@ -538,9 +542,11 @@ def tick(folder, field, value):
             if chans:
                 d["sent_at"] = d.get("sent_at") or today
                 out["followup_date"] = out.get("followup_date") or due
+                out["followup2_date"] = out.get("followup2_date") or due2
             else:
                 d["sent_at"] = None
                 out["followup_date"] = None
+                out["followup2_date"] = None
         elif field == "followed_up":
             d["followed_up_at"] = today if value else None
         else:

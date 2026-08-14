@@ -68,11 +68,12 @@ HOOKS = {
                       "concurrency.",
         "recruiter_line": "I work on LLM inference; the last thing I did took an 8B "
                           "serving tier from 11.1 to 172.7 tokens a second.",
-        "body": ("I spent the summer benchmarking continuous batching on a DGX "
-                 "Spark, an 8B tier serving next to a 35B MoE on the same GPU. "
-                 "Throughput went from 11.1 to 172.7 tok/s at 16-way concurrency, "
-                 "and the ceiling turned out to be the sequence slot count rather "
-                 "than memory: KV cache never went above 7.9 percent."),
+        # Named as the internship because that is what it was: the vLLM benchmark
+        # sits under the Rite Software entry, June 2026 to now. The C++17 runtime
+        # below does NOT say so, because that one is his own project.
+        "body": ("Benchmarked an 8B serving tier from 11.1 to 172.7 tok/s on a "
+                 "DGX Spark during my internship this summer, and the ceiling "
+                 "turned out to be sequence slots rather than memory."),
     },
     "systems": {
         "subject": "a GGUF runtime in C++17, and what profiling said",
@@ -83,12 +84,9 @@ HOOKS = {
         "recruiter_line": "I work close to the metal. I wrote an LLM inference "
                           "runtime in C++17 and checked it against llama.cpp layer "
                           "by layer.",
-        "body": ("I wrote an LLM inference runtime in C++17 with Metal kernels for "
-                 "quantized matmul, paged flash attention, and a GPU-scatter paged "
-                 "KV cache, checked layer by layer against llama.cpp. Then I "
-                 "profiled what actually helped: fusion and dispatch reduction were "
-                 "both negligible, and batching was the only lever that moved "
-                 "anything, 2.4x aggregate to batch 32."),
+        "body": ("Profiled my own C++17 inference runtime and found fusion and "
+                 "dispatch reduction both negligible, with batching the only lever "
+                 "that moved anything, 2.4x to batch 32."),
     },
     "fullstack": {
         "subject": "an API gateway where logging stays off the response path",
@@ -98,13 +96,10 @@ HOOKS = {
                       "call behind it.",
         "recruiter_line": "I build backends. The last one was a FastAPI gateway "
                           "where a single key authenticates every call behind it.",
-        "body": ("In a four-person team I shipped an API gateway on FastAPI and "
-                 "Redis, where one key authenticates every call across the tools "
-                 "behind it and usage logging is asynchronous, so a response returns "
-                 "before the event reaches PostgreSQL. Before that I built a system "
-                 "at Rite Software that turns ERP requirement matrices into 1,778 "
-                 "addressable units of work, each one traceable back to the row it "
-                 "came from."),
+        "body": ("Built a system during my internship this summer that turns ERP "
+                 "requirement matrices into 1,778 addressable units of work, and "
+                 "keeping each one traceable to its source row was harder than the "
+                 "parsing."),
     },
 }
 PROOF = "Repo is github.com/example/MLcompiler."
@@ -239,8 +234,11 @@ def engineer_note(company, role, person, hook, cap=NOTE_CAP):
     head = [f"Hi {first_name(person)}, your profile came up while I was reading "
             f"about {mention}.",
             applied_line(company, role)]
-    return with_evidence(head, "I can send the numbers if they are useful.", hook,
-                         cap, "I can send a link to the project if that is useful.")
+    # A note that ends on a throughput figure leaves the reader with a fact and no
+    # move. What earns an accept is a small, specific thing to say yes to.
+    return with_evidence(head, "Would you be open to a short conversation?",
+                         hook, cap,
+                         "Would you be open to a short conversation?")
 
 
 def recruiter_note(company, role, person, hook, cap=NOTE_CAP):
@@ -256,8 +254,11 @@ def recruiter_note(company, role, person, hook, cap=NOTE_CAP):
     # "a copy ... I can send one" never said a copy of WHAT. The reader had to infer
     # resume from context, and a sentence whose object has to be guessed is not an
     # offer. Both halves name the thing now.
-    closing = ("I can send my resume over directly rather than leaving it in the "
-               "portal.")
+    # A reason to accept, not a fact left hanging. The offer alone gave her nothing
+    # to say yes to; the question does, and the resume stays attached to it so a yes
+    # costs her one line.
+    closing = ("Would a short conversation be useful? I can send my resume over "
+               "either way.")
     room = cap - len(closing) - 1
     return f"{assemble(head, room)} {closing}".strip()
 
@@ -285,7 +286,8 @@ def recruiter_email(company, role, person, hook):
         f"{hook['recruiter_line']}\n"
         f"\n"
         f"Who is running hiring for this req on your side? I can send my resume "
-        f"to the right person.\n"
+        f"to the right person, and I would welcome a short conversation if that is "
+        f"useful to you.\n"
         f"\n"
         f"Your Full Name\n"
         f"you@example.edu\n"
@@ -316,25 +318,34 @@ def engineer_email(company, role, person, hook):
     # Not everyone has public code. A quant fund's engineers have none at all, and
     # claiming to have read something that does not exist is worse than saying
     # plainly how their name was found.
-    opener = (f"I have been reading {contribution}." if person.get("read")
+    applied = applied_line(company, role)
+    # Joined rather than stacked: "I have been reading X." then "I applied for Y."
+    # opens two sentences running on the same word, and the paragraph after it used
+    # to start on a third.
+    tail = applied[0].lower() + applied[1:]
+    tail = tail.replace("i applied for", "after applying for", 1)
+    opener = (f"I have been reading {contribution}, {tail}"
+              if person.get("read")
               else f"Your name came up while I was looking for who works on "
-                   f"{contribution}.")
+                   f"{contribution}, {tail}")
     if not question:
         raise Unfinished(
             f"{who} has no `question` in content/contacts.yaml. Every email ends on "
             f"one question the reader can answer in two sentences, and a generated "
             f"question would be a guess about their work.")
+    hinge = ("One thing I could not tell from the code:" if person.get("read")
+             else "One thing the posting left me wondering:")
     return (
         f"Subject: {person.get('subject') or hook['subject']}\n"
         f"\n"
         f"Hi {first_name(person)},\n"
         f"\n"
-        f"{opener} "
-        f"{applied_line(company, role)[:-1]}, which is what sent me there.\n"
+        f"{opener}\n"
         f"\n"
         f"{hook['body']}\n"
         f"\n"
-        f"{question}\n"
+        f"{hinge} {question} A short call works too, if that is easier than "
+        f"typing it out.\n"
         f"\n"
         f"the user\n"
         f"you@example.edu\n"
@@ -432,8 +443,11 @@ def render(job, record):
         "No mail merge, no auto-send.")
     add("**One approach each.** Nobody in this file hears from you twice, and nobody "
         "here appears in another folder.")
-    add("**Follow up:** once, 5 to 7 days after sending, then stop. `make due` lists "
-        "what is due.")
+    add("**Follow up:** twice, 5 to 7 days after sending and again 10 to 14 days "
+        "after, both replying into the same thread so the original sits under it, "
+        "then stop. Roughly 42 percent of replies come after a first email rather "
+        "than to it, which is why the second exists; a third is not persistence. "
+        "`make due` lists what is owed.")
     add("")
 
     for p in people:
