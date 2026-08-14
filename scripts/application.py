@@ -227,6 +227,12 @@ def cap_refusal(company, cfg=None, folder=None):
 
 
 def new_record(company, role, req_id=None, source_url=None, today=None):
+    # A feed's company name arrives with whatever whitespace the board had in it,
+    # and " CCC Intelligent Solutions" is a different dict key from "CCC
+    # Intelligent Solutions": one company became two, one of them with no contacts
+    # at all. The folder name has always been stripped; the record was not.
+    company = " ".join((company or "").split())
+    role = " ".join((role or "").split())
     """The shape every application record has. Absent facts are null, never omitted,
     so a reader can tell "not yet" from "this field was never part of the schema"."""
     return {

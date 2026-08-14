@@ -302,6 +302,10 @@ default_cap = 0
 
 [applications.per_company]
 ByteDance = 2
+# Quantbot is one small firm with eleven findable people. Six requisitions could not
+# be staffed to the five profile floor by any distribution of eleven, so the cap is
+# on the applications rather than on the standard they are held to.
+"Quantbot Technologies" = 3
 
 # ---------------------------------------------------------------------------
 # ARTIFACT REGISTRY. /apply must produce nothing that is not listed here. A run
