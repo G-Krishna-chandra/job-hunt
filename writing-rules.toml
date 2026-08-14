@@ -273,6 +273,12 @@ questions = "application-questions.md"
 # A posting that genuinely cannot reach it says so, with the query shapes tried,
 # rather than filling slots with people unrelated to the role.
 min_profiles_per_posting = 5
+# A mention proves the profile was actually read. It is not the argument: the metric
+# is, and the metric is what gets dropped when the mention runs long, because the
+# closing is budgeted first and the evidence is what the cap eats. Forty characters
+# is enough to name a team, a repo or a product. A phrase that cannot be said in
+# forty is too specific for a connection note and belongs in an email.
+max_mention_chars = 40
 # TWO follow-ups, not one. 42 percent of replies arrive after a first email rather
 # than to it, so stopping at one leaves most of the yield on the table. Both go in
 # the SAME THREAD, so the reader has the original message under the reply and does
@@ -315,6 +321,9 @@ ByteDance = 2
 # be staffed to the five profile floor by any distribution of eleven, so the cap is
 # on the applications rather than on the standard they are held to.
 "Quantbot Technologies" = 3
+# Autodesk indexes eight usable people against four requisitions. Same shape as
+# Quantbot: the cap goes on the applications rather than on the standard.
+Autodesk = 3
 
 # ---------------------------------------------------------------------------
 # ARTIFACT REGISTRY. /apply must produce nothing that is not listed here. A run

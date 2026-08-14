@@ -244,6 +244,31 @@ def main():
     # seen failing, or it is a rule that happens to hold rather than one that holds.
     # ------------------------------------------------------------------
 
+    # 7b. THE MENTION CAP. A long mention pushes the metric out of the note,
+    #     because the closing is budgeted first and the evidence is what the cap
+    #     eats. One engineer's note shipped at 227 characters with no number in it.
+    long_mention = {"who": "Long Mention", "channel": "linkedin", "kind": "engineer",
+                    "mention": "how the engineering teams at this company are put "
+                               "together across three offices"}
+    try:
+        outreach.engineer_note("Acme", "Software Engineer Intern", long_mention,
+                               outreach.HOOKS["systems"])
+        report(results, "a mention over the cap refuses to render", False,
+               "it rendered")
+    except outreach.Unfinished as exc:
+        report(results, "a mention over the cap refuses to render", True,
+               f"{len(long_mention['mention'])} chars")
+
+    # 7c. and every note now carries its metric, which is the point of the cap
+    naked = []
+    for job in live:
+        text = open(job.outreach, encoding="utf-8").read()
+        for block in re.findall(r"^## LinkedIn note for .*?\n\n(.+)$", text, re.M):
+            if not re.search(r"\d", block):
+                naked.append(block[:40])
+    report(results, "every engineer note still carries a number", not naked,
+           "; ".join(naked)[:44] or "all notes carry their metric")
+
     # 8. an engineer profile with no mention cannot produce a note
     try:
         outreach.engineer_note("Acme", "Software Engineer Intern",

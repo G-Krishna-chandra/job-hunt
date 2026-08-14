@@ -90,10 +90,13 @@ HOOKS = {
     },
     "fullstack": {
         "subject": "an API gateway where logging stays off the response path",
-        "note": "I shipped a FastAPI gateway where one key authenticates every call "
-                "and usage logging is asynchronous, so responses do not wait on it.",
-        "short_note": "I shipped a FastAPI gateway where one key authenticates every "
-                      "call behind it.",
+        # Both carry the figure. A note whose evidence is qualitative gives
+        # the reader nothing to weigh, and every other tag's does.
+        "note": "I built a system that turns ERP requirement matrices into "
+                "1,778 addressable units of work, each traceable to its "
+                "source row.",
+        "short_note": "I turned ERP requirement matrices into 1,778 "
+                      "addressable units of work.",
         "recruiter_line": "I build backends. The last one was a FastAPI gateway "
                           "where a single key authenticates every call behind it.",
         "body": ("Built a system during my internship this summer that turns ERP "
@@ -178,6 +181,18 @@ def assemble(parts, cap=NOTE_CAP):
     return out
 
 
+def applied_line_note(role):
+    """The applied sentence for a NOTE, with the employer left out.
+
+    A connection note goes to someone who works there, so naming the company back
+    to them buys nothing and costs the evidence: "at Royal Bank of Canada" is
+    twenty-five characters out of three hundred, and it was the difference between
+    a note that carries a number and one that does not.
+    """
+    kind = "internship" if "intern" in role.lower() else "position"
+    return f"I applied for the {plain_title(role)} {kind} this week."
+
+
 def applied_line(company, role):
     """The sentence that says why this arrived.
 
@@ -211,10 +226,14 @@ def with_evidence(head, closing, hook, cap, closing_without_evidence=None):
             out = assemble(head + ([evidence] if evidence else []), room)
             if evidence is not None and evidence not in out:
                 continue
-            if close is closing and not re.search(r"\d", out):
-                continue                      # nothing for "the numbers" to mean
             return f"{out} {close}".strip()
     return f"{assemble(head, cap - len(fallback) - 1)} {fallback}".strip()
+
+
+def _mention_cap():
+    import tomllib
+    with open(os.path.join(ROOT, "writing-rules.toml"), "rb") as f:
+        return tomllib.load(f).get("outreach", {}).get("max_mention_chars", 40)
 
 
 def engineer_note(company, role, person, hook, cap=NOTE_CAP):
@@ -226,6 +245,14 @@ def engineer_note(company, role, person, hook, cap=NOTE_CAP):
     template slot with a job title dropped into it.
     """
     mention = (person.get("mention") or "").strip()
+    cap_chars = _mention_cap()
+    if mention and len(mention) > cap_chars:
+        raise Unfinished(
+            f"{person.get('who') or person.get('name')} has a {len(mention)} "
+            f"character mention, over the {cap_chars} character cap. The mention "
+            f"proves the profile was read; the metric is what earns the accept, and "
+            f"a long mention is what pushes the metric out of the note. Shorten it "
+            f"or move the detail into the email.")
     if not mention:
         raise Unfinished(
             f"{person.get('who') or person.get('name')} has no `mention` in "
@@ -233,7 +260,7 @@ def engineer_note(company, role, person, hook, cap=NOTE_CAP):
             f"Write one, or take the person out of the file.")
     head = [f"Hi {first_name(person)}, your profile came up while I was reading "
             f"about {mention}.",
-            applied_line(company, role)]
+            applied_line_note(role)]
     # A note that ends on a throughput figure leaves the reader with a fact and no
     # move. What earns an accept is a small, specific thing to say yes to.
     return with_evidence(head, "Would you be open to a short conversation?",
@@ -249,7 +276,7 @@ def recruiter_note(company, role, person, hook, cap=NOTE_CAP):
     something the reader already knows. What she can act on is that an application
     exists, roughly who sent it, and an offer that saves her a step.
     """
-    head = [f"Hi {first_name(person)}, {applied_line(company, role)}",
+    head = [f"Hi {first_name(person)}, {applied_line_note(role)}",
             hook["recruiter_line"]]
     # "a copy ... I can send one" never said a copy of WHAT. The reader had to infer
     # resume from context, and a sentence whose object has to be guessed is not an
