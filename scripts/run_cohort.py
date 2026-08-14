@@ -81,6 +81,21 @@ CLOSED_POOL = re.compile(
     r"|\binternal\s+(?:candidates|applicants)\s+only\b")
 
 
+# A degree floor stated in the BODY. batch.filter_rows drops a row whose feed says
+# it needs an advanced degree, but a feed carries that field only sometimes and the
+# merged sources often do not carry it at all. Atoms' "ML PhD Software Engineer
+# Internship" fetched clean, generated, gated, and sat in the queue as ready to
+# submit for a requisition that says "Actively pursuing a PhD degree". Narrow: it
+# wants the requirement stated about the CANDIDATE, not the word PhD appearing in a
+# list of nice-to-haves or in somebody's team description.
+ADVANCED_DEGREE = re.compile(
+    r"(?is)\b(?:currently\s+)?(?:actively\s+)?(?:pursuing|enrolled\s+in|working\s+"
+    r"toward|candidate\s+for|must\s+(?:be|have))\b[^.]{0,60}?"
+    r"\b(?:ph\.?d|doctoral|doctorate)\b"
+    r"|\bph\.?d\.?\s+(?:students?|candidates?)\s+only\b"
+    r"|\brequires?\s+a\s+(?:ph\.?d|doctorate|master'?s)\b")
+
+
 def eligibility(jd_text):
     """-> reason to drop, or None. Read from the posting, never from the title."""
     import batch
@@ -89,6 +104,17 @@ def eligibility(jd_text):
         i = m.start()
         context = " ".join(jd_text[max(0, i - 110):i + 130].split())
         return f"the posting is closed to outside applicants: {context!r}"
+    m = ADVANCED_DEGREE.search(jd_text)
+    # "Currently enrolled in a Bachelor's, Master's, or Ph.D program" is an OPEN
+    # requisition that happens to name a doctorate. The match window is re-read for
+    # a bachelor's before the row is dropped, because dropping this one costs a real
+    # application: CCC's R&D internship was dismissed by the first version of this.
+    if m and re.search(r"(?i)bachelor", jd_text[max(0, m.start() - 60):m.end() + 60]):
+        m = None
+    if m:
+        i = m.start()
+        context = " ".join(jd_text[max(0, i - 80):i + 140].split())
+        return f"the posting requires a degree the user will not hold: {context!r}"
     m = batch.CITIZENSHIP.search(jd_text)
     if m:
         # The surrounding text, not a line lookup. Looking the match up by line
