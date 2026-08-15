@@ -1,0 +1,9 @@
+[meta]
+updated = "2026-08-13"
+
+[outreach]
+message_glob = "job-content/*/outreach.md"
+
+[job_folder]
+root = "job-content"
+outreach = "outreach.md"

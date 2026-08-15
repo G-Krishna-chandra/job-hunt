@@ -644,6 +644,16 @@ sources = [
 note = "Not an AI tell, so the humanizer pass does not look for it; ordinary unclear writing that survives review because the reader supplies the missing word without noticing. Bounded on purpose: it reads the message blocks rather than the guidance around them, it knows one list of things the user actually offers rather than pretending to resolve reference in general, and it asks only whether a candidate antecedent appears earlier in the SAME message. It cannot tell a good antecedent from a bad one. It can tell the absence of any. The measurement phrases are the third class and catch the note cap dropping an evidence sentence and leaving \"I can send the numbers\" pointing at nothing."
 
 [[rules]]
+id = "outreach-template-version"
+status = "enforced"
+title = "Every outreach draft on disk was written by the current templates"
+sources = [
+  { note = "measured, not stated: the templates were rewritten four times in one session and the drafts were regenerated per affected folder each time, which is not the same as regenerating all of them; a folder untouched by a round kept the previous round's prose" },
+  { note = "measured, not stated: outreach.md is gitignored, so git diff reports no change however stale a draft is, and the obvious check for this is silently empty" },
+]
+note = "The one defect in this path that reads as correct. A stale resume overflows a page and the page-count check catches it; a stale draft is fluent, on-message English that the user already approved once, and nothing about reading it says which version it is. The stamp is a hash of the hooks and the six functions that assemble a message, so a template edit invalidates every draft without anyone remembering to bump a number, and an edit to the roster table or the footer does not, because neither is prose he sends. A missing stamp fails exactly like a wrong one: a draft written before stamping existed is the draft most likely to be stale. Fixtures for other rules are stamped at test time by the same mechanism that builds the PDF fixtures, because a fixture that has to track the real system and is checked in instead will drift."
+
+[[rules]]
 id = "letter-resume-consistency"
 status = "enforced"
 title = "A technology named in a cover letter is on that resume's Technologies line"

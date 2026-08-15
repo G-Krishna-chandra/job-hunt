@@ -943,6 +943,53 @@ def check_unstated_antecedent(root, cfg):
     return findings
 
 
+def check_outreach_template_version(root, cfg):
+    """Every draft on disk was written by the CURRENT templates.
+
+    This is the one defect in the outreach path that reads as correct. A resume that
+    goes stale overflows a page and the gate catches it; a draft that goes stale is
+    fluent, on-brand, persuasive English that the user already approved once, and the
+    only thing wrong with it is that it is the previous version. Nothing about
+    reading it tells you that. It went unnoticed here through four template rewrites.
+
+    So the draft carries the fingerprint of the templates that produced it, and this
+    compares it against the templates that exist now. A missing stamp fails the same
+    way a wrong one does: a file written before stamping existed is exactly the file
+    most likely to be stale.
+    """
+    glob_pat = _require_config(cfg, "outreach", "message_glob",
+                               "outreach-template-version")
+    if not glob_pat:
+        return []
+    sys.path.insert(0, os.path.join(root, "scripts"))
+    import outreach
+    current = outreach.template_fingerprint()
+    prefix = outreach.TEMPLATE_STAMP_PREFIX
+    findings = []
+    for path in sorted(glob.glob(os.path.join(root, glob_pat))):
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        stamped = [(i, l) for i, l in enumerate(lines, 1) if l.startswith(prefix)]
+        if not stamped:
+            findings.append(Finding(
+                "outreach-template-version", path, len(lines) or 1, 1,
+                "no template stamp, so this draft predates stamping and cannot be "
+                "shown to match the current templates; re-run scripts/outreach.py "
+                "--job for this folder",
+            ))
+            continue
+        line_no, line = stamped[-1]
+        found = line[len(prefix):].split()[0] if line[len(prefix):].split() else ""
+        if found != current:
+            findings.append(Finding(
+                "outreach-template-version", path, line_no, 1,
+                f"written by templates {found}, but the current templates are "
+                f"{current}; the prose reads fine and is out of date, so re-run "
+                f"scripts/outreach.py --job for this folder",
+            ))
+    return findings
+
+
 def check_contact_verification(root, cfg):
     """Every outreach target records where its address came from.
 
@@ -1331,6 +1378,7 @@ IMPLEMENTED = {
     "stale-citation", "reframe-vocabulary", "cover-letter-length",
     "skill-provenance", "followup-window", "contact-verification",
     "letter-resume-consistency", "acronym-expansion", "unstated-antecedent",
+    "outreach-template-version",
 }
 
 
@@ -1375,7 +1423,7 @@ def lint(root, cfg, paths=None):
                       check_reframe_vocabulary, check_cover_letter_length,
                       check_skill_provenance, check_followup_window,
                       check_contact_verification, check_letter_resume_consistency,
-                      check_acronym_expansion):
+                      check_acronym_expansion, check_outreach_template_version):
             findings += [f for f in check(root, cfg)
                          if os.path.abspath(f.path) in wanted]
         return findings
@@ -1396,6 +1444,7 @@ def lint(root, cfg, paths=None):
     findings += check_letter_resume_consistency(root, cfg)
     findings += check_acronym_expansion(root, cfg)
     findings += check_unstated_antecedent(root, cfg)
+    findings += check_outreach_template_version(root, cfg)
     findings += check_citations(root, cfg)
     for pdf in _pipeline_pdfs(root, cfg):
         findings += check_pdf(pdf, cfg)

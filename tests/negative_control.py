@@ -13,6 +13,7 @@ names itself, so adding a rule without proving it can fail is not possible.
 
 Exit codes: 0 all controls passed, 1 a control failed, 2 the runner itself failed.
 """
+import glob
 import os
 import re
 import subprocess
@@ -79,6 +80,11 @@ CONTROLS = {
                              (["--root", f"{FIX}/antecedent_measure"], 9)],
     "skill-provenance":     [(["--root", f"{FIX}/skill_provenance"], 3)],
     "cover-letter-length":  [(["--root", f"{FIX}/cover_letter_length"], 1)],
+    # Both directions: a draft stamped by older templates, and one written
+    # before stamping existed. The stale fixture's prose is deliberately
+    # correct and persuasive, because that is the whole point of the rule.
+    "outreach-template-version": [(["--root", f"{FIX}/template_stale"], 7),
+                                  (["--root", f"{FIX}/template_missing"], 6)],
 }
 
 # Fixtures that must produce no findings at all.
@@ -103,6 +109,31 @@ def run_linter(argv):
             rule = rest.strip().split(" ", 1)[0]
             findings.append((rule, path, int(lineno)))
     return proc.returncode, findings
+
+
+def stamp_outreach_fixtures():
+    """Give every outreach fixture the CURRENT template stamp, except the two
+    fixtures whose whole purpose is a wrong stamp and a missing one.
+
+    Same reasoning as build_pdf_fixtures: a fixture that has to track the real
+    system is built against the real system at test time rather than checked in and
+    left to drift. Without this, every fixture carrying a draft trips
+    outreach-template-version as collateral, and a rule that fires on fixtures
+    testing OTHER rules is a rule that will be silenced to shut it up.
+    """
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import outreach
+    stamp = outreach.TEMPLATE_STAMP_PREFIX + outreach.template_fingerprint() + " -->"
+    exempt = {"template_stale", "template_missing"}
+    for path in glob.glob(os.path.join(FIX, "*", "job-content", "*", "outreach.md")):
+        if os.path.basename(os.path.dirname(os.path.dirname(
+                os.path.dirname(path)))) in exempt:
+            continue
+        with open(path, encoding="utf-8") as f:
+            lines = [l for l in f.read().splitlines()
+                     if not l.startswith(outreach.TEMPLATE_STAMP_PREFIX)]
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines + ["", stamp, ""]) + "\n")
 
 
 def build_pdf_fixtures():
@@ -428,6 +459,7 @@ def main():
         cfg = lint_writing.load_config(ROOT)
         enforced = lint_writing.enforced_rule_ids(cfg)
         build_pdf_fixtures()
+        stamp_outreach_fixtures()
         master_pdf = render_master_pdf()
         # The transform characterization doubles as the ligature and negative result
         # fixture, so it is rebuilt here rather than left to a separate manual run.

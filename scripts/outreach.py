@@ -105,6 +105,32 @@ HOOKS = {
                  "parsing."),
     },
 }
+TEMPLATE_STAMP_PREFIX = "<!-- outreach-template "
+
+
+def template_fingerprint():
+    """-> a short hash of everything that decides the prose.
+
+    A draft on disk is not regenerated when a template changes; it just sits there
+    reading fine. That is the failure this exists to catch, and it is the hardest
+    kind to notice by eye, because stale prose is still good prose. Hashing the
+    source of the message builders means a template edit invalidates every draft
+    without anyone having to remember to bump a number.
+
+    Scoped to what produces the words: the hooks and the six functions that assemble
+    a message. A change to the roster table or the search-again footer does not
+    invalidate a draft, because neither is prose the user sends.
+    """
+    import hashlib
+    import inspect
+    parts = [repr(sorted((k, sorted(v.items())) for k, v in HOOKS.items()))]
+    for fn in (engineer_email, recruiter_email, engineer_note, recruiter_note,
+               build_message, applied_line, applied_line_note, assemble,
+               with_evidence):
+        parts.append(inspect.getsource(fn))
+    return hashlib.sha256("".join(parts).encode("utf-8")).hexdigest()[:12]
+
+
 PROOF = "Repo is github.com/example/MLcompiler."
 
 GENERIC_TITLE = {"intern", "internship", "summer", "fall", "spring", "winter",
@@ -537,6 +563,8 @@ def render(job, record):
     add("Record whoever you find in `content/contacts.yaml`, then re-run "
         "`scripts/outreach_build.py --all`. An engineer with no `contribution` and "
         "`question`, or no `mention`, fails the build instead of shipping a blank.")
+    add("")
+    add(TEMPLATE_STAMP_PREFIX + template_fingerprint() + " -->")
     add("")
     return "\n".join(out) + "\n"
 
