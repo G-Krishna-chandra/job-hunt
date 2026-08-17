@@ -681,7 +681,15 @@ def check_reframe_vocabulary(root, cfg):
                     # sentence case, not a proper noun. "Dear" opening a salutation
                     # is the case that found this.
                     line_initial = col == len(line) - len(line.lstrip())
-                    if not CLAIM_SHAPED.search(original) or line_initial:
+                    # A one character token cannot be a claim. The only common one
+                    # is the pronoun "I", which is capitalised, sits mid sentence,
+                    # and is therefore claim shaped by every test above. It passed
+                    # unnoticed for as long as it did only because it happened to
+                    # appear somewhere in one person's vocabulary sources; on a
+                    # fresh profile the drafter's own sentence, "The project I would
+                    # point at is X", fails the letter it just wrote.
+                    if not CLAIM_SHAPED.search(original) or line_initial \
+                            or len(tok) < 2:
                         continue
                 found.append(Finding(
                     "reframe-vocabulary", path, i, max(col, 0) + 1,
