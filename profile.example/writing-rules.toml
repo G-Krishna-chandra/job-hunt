@@ -62,7 +62,7 @@ cp = "00D7"
 dated = "2026-08-11"
 reason = """MULTIPLICATION SIGN, deliberate in final resume copy (2x faster, 2.4x \
 aggregate) in templates/master-resume.tex, and present in the previous resume PDF. \
-the user ruled it stays rather than being rewritten to the letter x."""
+The author ruled it stays rather than being rewritten to the letter x."""
 
 [[codepoints.pdf_allow]]
 cp = "00D7"
@@ -180,7 +180,7 @@ fixture = "tests/characterize_tex.py"
 resume_data_glob = "job-content/*/*.tex"
 portfolio = "content/portfolio.yaml"
 # A pipeline produced PDF is one with a sibling source file of the same stem. That
-# is what makes resumes/Your Full Name's Resume.pdf an input rather than output,
+# is what makes a resume PDF with no sibling source an input rather than output,
 # without naming it in an exemption list that would outlive its reason.
 pdf_requires_sibling_data = true
 pdf_sibling_extensions = [".tex"]
@@ -365,7 +365,7 @@ scope = "source"
 # scope = "input" means registered but NOT linted. Added 2026-08-12. The job
 # description is fetched verbatim from the employer and is evidence of what the
 # posting said; NVIDIA's own text carries curly quotes and zero width spaces, and
-# holding someone else's prose to the user's writing rules would mean either
+# holding someone else's prose to your writing rules would mean either
 # refusing every real posting or rewriting the evidence. Fail-closed is unaffected:
 # the file still has to match a registered pattern or the run fails naming it.
 # The boundary still holds downstream, because the cover letter that draws
@@ -417,7 +417,7 @@ scope = "input"
 # a fact, figure, technology, or capability. Enforced as a vocabulary subset,
 # which is that rule stated literally rather than a heuristic guess at which words
 # name a technology. Kubernetes is the case that motivated it: the Dynamo posting
-# asks for it and the user has never used it.
+# asks for it and it has never been used here.
 #
 # A cover letter gets two more sources from its own folder: the fetched posting and
 # the application record, because a letter legitimately names the company, the team,
@@ -628,7 +628,7 @@ title = "A generated message never offers something it has not named"
 sources = [
   { note = "measured, not stated: the recruiter note read \"If a copy in your inbox is easier than the portal, I can send one\" through three rewrites, and never once said a copy of what" },
 ]
-note = "Not an AI tell, so the humanizer pass does not look for it; ordinary unclear writing that survives review because the reader supplies the missing word without noticing. Bounded on purpose: it reads the message blocks rather than the guidance around them, it knows one list of things the user actually offers rather than pretending to resolve reference in general, and it asks only whether a candidate antecedent appears earlier in the SAME message. It cannot tell a good antecedent from a bad one. It can tell the absence of any. The measurement phrases are the third class and catch the note cap dropping an evidence sentence and leaving \"I can send the numbers\" pointing at nothing."
+note = "Not an AI tell, so the humanizer pass does not look for it; ordinary unclear writing that survives review because the reader supplies the missing word without noticing. Bounded on purpose: it reads the message blocks rather than the guidance around them, it knows one list of things the author actually offers rather than pretending to resolve reference in general, and it asks only whether a candidate antecedent appears earlier in the SAME message. It cannot tell a good antecedent from a bad one. It can tell the absence of any. The measurement phrases are the third class and catch the note cap dropping an evidence sentence and leaving \"I can send the numbers\" pointing at nothing."
 
 [[rules]]
 id = "outreach-template-version"
@@ -638,7 +638,7 @@ sources = [
   { note = "measured, not stated: the templates were rewritten four times in one session and the drafts were regenerated per affected folder each time, which is not the same as regenerating all of them; a folder untouched by a round kept the previous round's prose" },
   { note = "measured, not stated: outreach.md is gitignored, so git diff reports no change however stale a draft is, and the obvious check for this is silently empty" },
 ]
-note = "The one defect in this path that reads as correct. A stale resume overflows a page and the page-count check catches it; a stale draft is fluent, on-message English that the user already approved once, and nothing about reading it says which version it is. The stamp is a hash of the hooks and the six functions that assemble a message, so a template edit invalidates every draft without anyone remembering to bump a number, and an edit to the roster table or the footer does not, because neither is prose he sends. A missing stamp fails exactly like a wrong one: a draft written before stamping existed is the draft most likely to be stale. Fixtures for other rules are stamped at test time by the same mechanism that builds the PDF fixtures, because a fixture that has to track the real system and is checked in instead will drift."
+note = "The one defect in this path that reads as correct. A stale resume overflows a page and the page-count check catches it; a stale draft is fluent, on-message English that the author already approved once, and nothing about reading it says which version it is. The stamp is a hash of the hooks and the six functions that assemble a message, so a template edit invalidates every draft without anyone remembering to bump a number, and an edit to the roster table or the footer does not, because neither is prose he sends. A missing stamp fails exactly like a wrong one: a draft written before stamping existed is the draft most likely to be stale. Fixtures for other rules are stamped at test time by the same mechanism that builds the PDF fixtures, because a fixture that has to track the real system and is checked in instead will drift."
 
 [[rules]]
 id = "letter-resume-consistency"
@@ -850,7 +850,7 @@ sources = [
   { file = "content/rite-internship.yaml", line = 90, quote = "verbs_to_avoid: [hand wrote, coded, implemented" },
   { file = "content/rite-internship.yaml", line = 330, quote = "verbs_to_avoid: [hand wrote, coded, personally b" },
 ]
-reason = """Scoped per entry, not global. content/portfolio.yaml:127 says the user hand \
+reason = """Scoped per entry, not global. content/portfolio.yaml:127 says the author hand \
 wrote Metal kernels for MLcompiler, which is true. A global check would flag an accurate \
 statement, and the cheapest way to green the run would be to delete something true. \
 Enforcing per entry requires the generated artifact to record which portfolio entry each \
@@ -889,7 +889,7 @@ skill marked evaluated was compared or benchmarked, not shipped, and prose must 
 The Technologies line is deliberately exempt, because it claims familiarity rather than \
 production ownership and benchmarking a vector store against another clears that bar. The \
 four retrieval skills are the live case: all four were used at Satven during a comparison, \
-and which one shipped is unrecorded, so all four are marked evaluated until the user says."""
+and which one shipped is unrecorded, so all four are marked evaluated until the author says."""
 
 [[rules]]
 id = "followup-window"

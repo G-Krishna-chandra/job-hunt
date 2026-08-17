@@ -51,7 +51,7 @@ FULL_LETTER = (
     "production deployment I have operated. The adjacent evidence is that I have "
     "moved between stacks under time pressure more than once, including writing "
     "Metal compute kernels in C++17 for a project that started in Python.",
-    "The code is at github.com/example/MLcompiler. I would welcome a short "
+    "The code is at github.com/example/example-parser. I would welcome a short "
     "conversation about which team the internship sits with.",
 )
 

@@ -1,6 +1,6 @@
 # Who this profile is for. CLAUDE.md used to state these inline, which made the
-# operating manual unshareable: it opened "You are the user's job-search operator"
-# and named one person's school, graduation date and visa status throughout.
+# operating manual unshareable: it named one person's school, graduation date
+# and visa status throughout.
 #
 # The loop and the operating rules stayed in the repo. These facts came here.
 # Fill every field. `make doctor` reports which are still example content.

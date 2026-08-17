@@ -25,7 +25,7 @@ A referral is a small favor for the other person (many companies pay employees a
 bonus for referring someone who gets hired), so it's a lower ask than it feels.
 
 ## Who to contact (in priority order)
-1. Warm paths first. Anyone the user already knows who is now at the company: former
+1. Warm paths first. Anyone the candidate already knows who is now at the company: former
    Satven colleagues, hackathon teammates, SCU alumni, classmates a year ahead,
    past managers. One warm intro beats fifty cold emails. Mine these before cold.
 2. Engineers on the actual team, or a plausible future manager. They read their own
@@ -46,7 +46,7 @@ bonus for referring someone who gets hired), so it's a lower ask than it feels.
 
 ## What actually gets replies
 - Specificity in line one. Reference their actual work or the company's product, and
-  the specific thing the user built that's relevant. Generic = ignored.
+  the specific thing the candidate built that's relevant. Generic = ignored.
 - Proof over adjectives. A link to a working repo or demo does more than any sentence
   of self-description. Attach the wedge, not a pitch.
 - Short. 4-6 sentences. One clear, low ask. Make replying take ten seconds.
@@ -81,7 +81,7 @@ about [specific technical question about their work], or a referral if you think
 I'd be a fit. Either way, happy to share more.
 
 Thanks,
-the user
+[your name]
 [github] · [1-line resume link]
 
 ### LinkedIn connection note (300 char cap, so tighter)
