@@ -84,6 +84,21 @@ def get(base, path):
         return e.code, e.read()
 
 
+def get_json(base, path):
+    code, body = get(base, path)
+    if code != 200:
+        raise RuntimeError(f"{path} returned {code}")
+    return json.loads(body)
+
+
+def get_rows(base):
+    return get_json(base, "/api/rows").get("rows") or []
+
+
+def get_meta(base):
+    return get_json(base, "/api/rows")
+
+
 def main():
     import application
     import queue_server
@@ -126,6 +141,50 @@ def main():
         report(results, "a tick writes applied_at into the record",
                code == 200 and bool(rec.get("applied_at")),
                f"applied_at {rec.get('applied_at')!r}")
+
+        # 3b. OPENING IS NOT APPLYING. This is the whole point of the control: a
+        #     posting can be closed, or its form can want a profile the user has no
+        #     time to build, and a button that ticked applied recorded an
+        #     application that never happened.
+        post(base, "/api/tick",
+             {"folder": probe.name, "field": "applied", "value": False})
+        post(base, "/api/tick",
+             {"folder": probe.name, "field": "opened", "value": True})
+        rec = probe.read_record()
+        report(results, "opening records opened_at and does NOT tick applied",
+               bool(rec.get("opened_at")) and not rec.get("applied_at"),
+               f"opened_at {rec.get('opened_at')!r}, applied_at "
+               f"{rec.get('applied_at')!r}")
+
+        # 3c. opened_at is a timestamp, not a date: "opened days ago and never
+        #     resolved" needs an age, and a date cannot tell this morning from
+        #     eleven at night.
+        report(results, "opened_at carries the time, not just the day",
+               "T" in (rec.get("opened_at") or ""), rec.get("opened_at"))
+
+        # 3d. an unresolved open is OWED. It is a loop the user opened himself and
+        #     only he can close it, so the default view has to surface it.
+        row = next((r for r in get_rows(base) if r["folder"] == probe.name), None)
+        why = " ".join((row or {}).get("why") or [])
+        report(results, "an unresolved open shows as needing a decision",
+               bool(row) and row.get("outstanding") and "no decision yet" in why,
+               why or "no reason given")
+
+        # 3e. and applying RESOLVES it, without erasing that it was opened
+        post(base, "/api/tick",
+             {"folder": probe.name, "field": "applied", "value": True})
+        rec = probe.read_record()
+        row = next((r for r in get_rows(base) if r["folder"] == probe.name), None)
+        why = " ".join((row or {}).get("why") or [])
+        report(results, "applying resolves the open and keeps opened_at as history",
+               bool(rec.get("opened_at")) and bool(rec.get("applied_at"))
+               and "no decision yet" not in why,
+               f"opened_at kept {bool(rec.get('opened_at'))}, why {why!r}")
+
+        # 3f. "opened" is a progress filter, or the row cannot be found again
+        report(results, "opened is offered as a progress filter",
+               "opened" in (get_meta(base).get("progress_all") or []),
+               ", ".join(get_meta(base).get("progress_all") or []))
 
         # 4. emailed sets sent_at and the follow-up date followup-window reads
         post(base, "/api/tick",

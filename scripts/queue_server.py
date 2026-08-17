@@ -146,8 +146,8 @@ DEFAULT_STATUS = ("generated", "staged", "refused", "no JD")
 ALL_STATUS = ("generated", "staged", "refused", "no JD", "closed", "dismissed",
               "ineligible", "capped")
 
-PROGRESS = ("applied", "not applied", "emailed", "not emailed", "linkedin sent",
-            "not sent", "follow-up due")
+PROGRESS = ("applied", "not applied", "opened", "emailed", "not emailed",
+            "linkedin sent", "not sent", "follow-up due")
 
 
 def _letter_paragraphs(job):
@@ -169,6 +169,22 @@ def _letter_paragraphs(job):
     return out
 
 
+def _days_since(stamp):
+    """-> whole days between an ISO stamp and now, or None.
+
+    Tolerates both shapes on purpose: applied_at and sent_at are dates, opened_at is
+    a full timestamp, and a record written by an older version has neither.
+    """
+    if not stamp:
+        return None
+    import datetime
+    try:
+        when = datetime.datetime.fromisoformat(stamp)
+    except ValueError:
+        return None
+    return (datetime.datetime.now() - when).days
+
+
 def outstanding_why(r, today):
     """What is still owed on this row. -> [reason], empty when nothing is.
 
@@ -188,13 +204,26 @@ def outstanding_why(r, today):
     if r.get("dismissed"):
         return []
     why = []
+    # An open the user started and never closed. Independent of status on purpose:
+    # the button only appears on generated rows, but a record can carry an open
+    # through a later status change, and the loop is still his to close.
+    unresolved_open = bool(r.get("opened_at")) and not r["applied"]
+
+    def open_reason():
+        days = r.get("opened_days")
+        if days is None or days < 1:
+            return "opened today, no decision yet"
+        return f"opened {days} day(s) ago, no decision yet"
+
     if r["status"] in ("no JD", "refused", "staged"):
         why.append(r["status"])
     elif r["status"] == "generated":
         if not r["applied"]:
-            why.append("not applied")
+            why.append(open_reason() if unresolved_open else "not applied")
         elif not r["emailed"] and not r["linkedin"]:
             why.append("applied, not written to")
+    if unresolved_open and not any("no decision yet" in w for w in why):
+        why.append(open_reason())
     if r.get("bounced"):
         why.append(f"{r['bounced']} address bounced")
     if r.get("unsent"):
@@ -264,6 +293,8 @@ def rows():
                             if p.get("channel") == "email"
                             and p.get("verification") == "verified"),
             "applied": bool(rec.get("applied_at")), "applied_at": rec.get("applied_at"),
+            "opened_at": rec.get("opened_at"),
+            "opened_days": _days_since(rec.get("opened_at")),
             "emailed": "email" in ((rec.get("outreach") or {}).get("sent_channels") or []),
             "linkedin": "linkedin" in ((rec.get("outreach") or {}).get("sent_channels") or []),
             "followed_up": bool(rec.get("followed_up_at")),
@@ -528,6 +559,7 @@ def tick(folder, field, value):
         raise ValueError("a generation job is running on this folder; try again "
                          "when it finishes")
     today = datetime.date.today().isoformat()
+    now = datetime.datetime.now().isoformat(timespec="seconds")
     due = (datetime.date.today() + datetime.timedelta(days=6)).isoformat()
     due2 = (datetime.date.today() + datetime.timedelta(days=12)).isoformat()
 
@@ -536,6 +568,13 @@ def tick(folder, field, value):
         chans = set(out.get("sent_channels") or [])
         if field == "applied":
             d["applied_at"] = today if value else None
+        elif field == "opened":
+            # Opening the employer's form is not applying. A posting can be closed,
+            # or the form can want a profile the user has no time to build right now,
+            # and a tick would then record something that did not happen. So the open
+            # is recorded as an open, with the moment it happened, and the row keeps
+            # asking to be resolved until he applies or dismisses it.
+            d["opened_at"] = now if value else None
         elif field in ("emailed", "linkedin"):
             chans.add(field) if value else chans.discard(field)
             out["sent_channels"] = sorted(chans)
@@ -660,6 +699,11 @@ border-bottom:1px solid var(--line);padding:6px 8px;color:var(--mut);font-size:1
 text-transform:uppercase;letter-spacing:.04em}
 td{border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top}
 tr.pending td{background:color-mix(in srgb,var(--warn) 7%,transparent)}
+/* Opened and not resolved. The row is louder than a pending one because it is
+   a loop the user opened himself and only he can close. */
+tr.opened td{background:color-mix(in srgb,var(--warn) 16%,transparent)}
+tr.opened td:first-child{border-left:3px solid var(--warn)}
+.openedtag{color:var(--warn);font-size:11px;white-space:nowrap}
 .role{font-weight:600}.mut{color:var(--mut)}
 .pill{display:inline-block;padding:1px 6px;border-radius:9px;font-size:11px;border:1px solid var(--line)}
 .generated{color:var(--ok);border-color:var(--ok)}.nojd{color:var(--warn);border-color:var(--warn)}
@@ -710,6 +754,7 @@ let fStatus=new Set(), fProgress=new Set();
 // question you can ask. Asking for both halves of a pair returns nothing, correctly.
 const PRED={
  'applied':r=>r.applied, 'not applied':r=>r.kind==='folder'&&!r.applied,
+ 'opened':r=>!!r.opened_at,
  'emailed':r=>r.emailed, 'not emailed':r=>r.kind==='folder'&&!r.emailed,
  'linkedin sent':r=>r.linkedin, 'not sent':r=>r.kind==='folder'&&!r.linkedin,
  'follow-up due':r=>!!r.followup_date&&!r.followed_up&&
@@ -762,9 +807,12 @@ async function load(){
     const cn=r.kind==='folder'?`${r.contacts} <span class="mut">(${r.sendable} sendable)</span>`:'';
     const tick=(fld,on)=>r.kind!=='folder'?'':
       `<input type="checkbox" ${on?'checked':''} ${r.running?'disabled':''} onchange="tick('${esc(r.folder)}','${fld}',this.checked,this)">`;
-    h+=`<tr class="${r.kind==='pending'?'pending':''}" id="row-${esc(r.folder)}">
+    const rowcls=[r.kind==='pending'?'pending':'',
+                  (r.opened_at&&!r.applied&&!r.dismissed)?'opened':''].filter(Boolean).join(' ');
+    h+=`<tr class="${rowcls}" id="row-${esc(r.folder)}">
       <td class="n">${r.n}</td>
-      <td>${pill(r.status)}${r.running?' <span class="run">running</span>':''}</td>
+      <td>${pill(r.status)}${r.running?' <span class="run">running</span>':''}${
+        (r.opened_at&&!r.applied&&!r.dismissed)?`<div class="openedtag" title="opened ${esc(r.opened_at)}">opened${r.opened_days>=1?', '+r.opened_days+'d':''}, undecided</div>`:''}</td>
       <td><div class="role">${esc(r.role)}</div><div class="mut">${esc(r.company)}</div>
           ${r.closed_reason?`<div class="mut">${esc(r.closed_reason)}</div>`:''}
           ${(r.why||[]).length?`<div class="warn">${(r.why||[]).map(esc).join(' &middot; ')}</div>`:''}
@@ -778,7 +826,7 @@ async function load(){
       <td>${esc(r.gate||'')}</td><td>${links}</td><td>${cn}</td>
       <td>${tick('applied',r.applied)}</td><td>${tick('emailed',r.emailed)}</td>
       <td>${tick('linkedin',r.linkedin)}</td><td>${tick('followed_up',r.followed_up)}</td>
-      <td>${r.status==='generated'&&r.url&&!r.applied?`<button class="apply" onclick="applyNow('${esc(r.folder)}','${esc(r.url)}')">apply</button> `:''}
+      <td>${r.status==='generated'&&r.url&&!r.applied?`<button class="apply" onclick="openPosting('${esc(r.folder)}','${esc(r.url)}')" title="opens the posting and marks the row opened; it does not tick applied">${r.opened_at?'reopen':'open'}</button> `:''}
           ${r.dismissed?'':`<button class="dismiss" onclick="dismiss('${esc(r.folder)}')">dismiss</button>`}</td>
     </tr>`;
   }
@@ -791,12 +839,15 @@ async function load(){
     `<p class="bad">column mismatch: ${nh} headers, ${nd} cells per row.</p>`);
 }
 function tog(set,v){set.has(v)?set.delete(v):set.add(v);load()}
-async function applyNow(folder,url){
-  // Opens the employer's form in a tab and marks the row applied. It does not fill
-  // the form in and it does not submit it; that is still the user at the keyboard.
+async function openPosting(folder,url){
+  // Opens the employer's form in a tab and records that it was OPENED, with the
+  // moment. It does not tick applied: the posting may be closed, or the form may
+  // want a profile that is not worth building today, and a tick would then record
+  // an application that never happened. The row stays highlighted until the user
+  // either ticks applied or dismisses it with a reason.
   window.open(url,'_blank');
   await fetch('/api/tick',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({folder,field:'applied',value:true})});
+    body:JSON.stringify({folder,field:'opened',value:true})});
   load();
 }
 async function dismiss(folder){
