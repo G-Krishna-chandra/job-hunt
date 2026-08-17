@@ -249,6 +249,36 @@
         \end{onecolentry}
 %% END ENTRY: pipeline
 
+%% ENTRY: scheduler
+        \begin{twocolentry}{
+            \href{https://github.com/yourhandle/example-scheduler}{github.com/yourhandle/example-scheduler}
+        }
+            \textbf{Example Scheduler}\end{twocolentry}
+
+        \vspace{0.10 cm}
+        \begin{onecolentry}
+            \begin{highlights}
+                \item Wrote a cooperative task scheduler in C++17 with a work stealing queue, and measured contention at 12 percent of runtime under eight workers before pinning queues per core brought it to 3 percent
+                \item Added a deterministic replay mode that records the interleaving, which is what made a race reproducible instead of intermittent
+            \end{highlights}
+        \end{onecolentry}
+%% END ENTRY: scheduler
+
+%% ENTRY: cache
+        \begin{twocolentry}{
+            \href{https://github.com/yourhandle/example-cache}{github.com/yourhandle/example-cache}
+        }
+            \textbf{Example Cache}\end{twocolentry}
+
+        \vspace{0.10 cm}
+        \begin{onecolentry}
+            \begin{highlights}
+                \item Built an LRU cache with a TTL sweep in Python, benchmarked against a dictionary at 40 percent lower peak memory on a million key workload
+                \item Wrote property tests over the eviction order, which caught an off by one that the example based tests had passed
+            \end{highlights}
+        \end{onecolentry}
+%% END ENTRY: cache
+
 %% ENTRY: technologies
     \section{Technologies}
 

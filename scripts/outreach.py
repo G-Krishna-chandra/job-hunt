@@ -132,7 +132,27 @@ def template_fingerprint():
     return hashlib.sha256("".join(parts).encode("utf-8")).hexdigest()[:12]
 
 
-PROOF = "Repo is github.com/example/MLcompiler."
+def _who():
+    """The person this profile is for. A hardcoded name here signed one person's
+    letters with another person's identity."""
+    import profile_paths
+    return (profile_paths.load_facts().get("person") or {})
+
+
+def _signature():
+    """Name then address, or just the name when no address is recorded."""
+    who = _who()
+    name = who.get("full_name") or "Me"
+    return name + (f"\n{who['email']}" if who.get("email") else "")
+
+
+def _first_name():
+    return (_who().get("full_name") or "Me").split()[0]
+
+
+def _proof():
+    repo = (_who().get("github") or "").rstrip("/").replace("https://", "")
+    return f"Repo is {repo}." if repo else ""
 
 GENERIC_TITLE = {"intern", "internship", "summer", "fall", "spring", "winter",
                  "2026", "2027", "co-op", "coop", "associate", "program", "new",
@@ -363,8 +383,7 @@ def recruiter_email(company, role, person, hook):
         f"to the right person, and I would welcome a short conversation if that is "
         f"useful to you.\n"
         f"\n"
-        f"Your Full Name\n"
-        f"you@example.edu\n"
+        f"{_signature()}\n"
     )
 
 
@@ -421,8 +440,8 @@ def engineer_email(company, role, person, hook):
         f"{hinge} {question} A short call works too, if that is easier than "
         f"typing it out.\n"
         f"\n"
-        f"the user\n"
-        f"you@example.edu\n"
+        f"{_first_name()}\n"
+        f"{_who().get('email', '')}\n"
     )
 
 

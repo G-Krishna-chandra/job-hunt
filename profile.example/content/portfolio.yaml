@@ -67,11 +67,11 @@ skills_bank:
   - name: "C++"
     group: languages
     evidence: production
-    used_in: [parser]
+    used_in: [parser, scheduler]
   - name: "Python"
     group: languages
     evidence: production
-    used_in: [pipeline, internship]
+    used_in: [pipeline, internship, cache]
   - name: "TypeScript"
     group: languages
     evidence: production
@@ -134,3 +134,28 @@ projects:
       infra:
         - "Nightly ingest with schema validation that refuses rather than degrades"
         - "Validation costs 4 percent of runtime, measured, which is why it is always on"
+
+  - id: scheduler
+    name: Example Scheduler
+    tags: [systems]
+    signal: 5
+    stack: ["C++17"]
+    link: "https://github.com/yourhandle/example-scheduler"
+    bullets:
+      default:
+        - "Cooperative task scheduler in C++17 with a work stealing queue; contention measured at 12 percent of runtime under eight workers, down to 3 percent after pinning queues per core"
+        - "Deterministic replay mode records the interleaving, which is what made a race reproducible instead of intermittent"
+      systems:
+        - "Work stealing scheduler in C++17, contention 12 percent down to 3 percent"
+        - "Deterministic replay turned an intermittent race into a reproducible one"
+
+  - id: cache
+    name: Example Cache
+    tags: [systems, infra]
+    signal: 3
+    stack: ["Python"]
+    link: "https://github.com/yourhandle/example-cache"
+    bullets:
+      default:
+        - "LRU cache with a TTL sweep, benchmarked at 40 percent lower peak memory than a dictionary on a million key workload"
+        - "Property tests over the eviction order caught an off by one the example based tests had passed"

@@ -70,6 +70,36 @@ SCAFFOLD_BODY = r"""%% BODY START
 """
 
 
+def _who():
+    """The person this profile is for. Hardcoding a name here put one person's
+    identity into every other person's cover letter."""
+    import profile_paths
+    return (profile_paths.load_facts().get("person") or {})
+
+
+def _contact_line():
+    """The header's contact row, built from whatever this person actually has.
+
+    An empty field is omitted rather than rendered blank, so a profile with no
+    LinkedIn does not ship a letter with a dangling separator.
+    """
+    who = _who()
+    bits = []
+    if who.get("email"):
+        bits.append("\\mbox{\\hrefWithoutArrow{mailto:%s}{%s}}%%"
+                    % (who["email"], who["email"]))
+    if who.get("phone"):
+        bits.append("\\mbox{\\hrefWithoutArrow{tel:%s}{%s}}%%"
+                    % (who["phone"], who["phone"]))
+    if who.get("linkedin"):
+        bits.append("\\mbox{\\hrefWithoutArrow{%s}{LinkedIn}}%%" % who["linkedin"])
+    elif who.get("github"):
+        bits.append("\\mbox{\\hrefWithoutArrow{%s}{GitHub}}%%" % who["github"])
+    sep = "        \\kern 5.0 pt%\n        \\AND%\n        \\kern 5.0 pt%\n"
+    return "".join("        " + b + "\n" + (sep if i < len(bits) - 1 else "")
+                   for i, b in enumerate(bits))
+
+
 def scaffold(job, addressee=None, company=None, role=None, today=None):
     """Write a cover letter skeleton for this job folder."""
     today = today or datetime.date.today().strftime("%B %d, %Y")
@@ -87,14 +117,10 @@ def scaffold(job, addressee=None, company=None, role=None, today=None):
         + "    \\newsavebox\\ANDbox\n"
         + "    \\sbox\\ANDbox{$|$}\n\n"
         + "    \\begin{header}\n"
-        + "        \\fontsize{25 pt}{25 pt}\\selectfont Your Full Name\n\n"
+        + f"        \\fontsize{{25 pt}}{{25 pt}}\\selectfont {_who()['full_name']}\n\n"
         + "        \\vspace{5 pt}\n\n"
         + "        \\normalsize\n"
-        + "        \\mbox{\\hrefWithoutArrow{mailto:you@example.edu}{you@example.edu}}%\n"
-        + "        \\kern 5.0 pt%\n        \\AND%\n        \\kern 5.0 pt%\n"
-        + "        \\mbox{\\hrefWithoutArrow{tel:+1 555 0100}{+1 555 0100}}%\n"
-        + "        \\kern 5.0 pt%\n        \\AND%\n        \\kern 5.0 pt%\n"
-        + "        \\mbox{\\hrefWithoutArrow{https://linkedin.com/in/example/}{LinkedIn}}%\n"
+        + _contact_line()
         + "    \\end{header}\n\n"
         + "    \\vspace{0.2 cm}\n\n"
         + f"    \\begin{{onecolentry}}\n        {today}\n    \\end{{onecolentry}}\n\n"
@@ -103,7 +129,7 @@ def scaffold(job, addressee=None, company=None, role=None, today=None):
         + "    \\vspace{0.2 cm}\n\n"
         + SCAFFOLD_BODY
         + "\n    \\vspace{0.2 cm}\n\n"
-        + "    \\begin{onecolentry}\n        Your Full Name\n"
+        + f"    \\begin{{onecolentry}}\n        {_who()['full_name']}\n"
         + "    \\end{onecolentry}\n\n"
         + "\\end{document}\n"
     )
@@ -414,9 +440,13 @@ def draft_paragraphs(job):
               f"habit whatever the tool is.")
     else:
         p4 = ""
-    p5 = ("The code is at github.com/example/MLcompiler. I would welcome "
-          "a short conversation about what the first weeks of the internship "
-          "actually look like.")
+    # The repo line names whatever THIS person publishes, or is dropped. It used to
+    # hardcode one person's repository, which meant a second profile's letters cited
+    # a project that is not theirs.
+    repo = (_who().get("github") or "").rstrip("/")
+    lead = f"The code is at {repo.replace('https://', '')}. " if repo else ""
+    p5 = (f"{lead}I would welcome a short conversation about what the first weeks "
+          f"of the internship actually look like.")
 
     paras = [p for p in (p1, p2, p3, p4, p5) if p]
     lo, hi = _range()
