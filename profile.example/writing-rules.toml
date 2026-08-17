@@ -217,7 +217,14 @@ max_pages = 1
 # calibration then rather than nudging this number.
 [cut]
 pinned_sections = ["Experience"]
-target_fill = 0.932
+# PROVISIONAL, NOT CALIBRATED. The floor exists because a cut that stops short
+# of the largest entry set that fits wastes space and reads as thin experience.
+# The number itself has to be measured against YOUR master: render every one
+# page cut you would actually send, take the fill of each, and set this just
+# under the honest ones. 0.85 is a placeholder chosen to be loose enough not to
+# refuse a starter profile, and it is not a measurement. Recalibrate once you
+# have ten real cuts, and say in this comment what you measured.
+target_fill = 0.85
 
 # ---------------------------------------------------------------------------
 # PER JOB OUTPUT FOLDER. Every artifact for one application lives in one folder,
