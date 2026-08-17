@@ -1,102 +1,137 @@
 # job-hunt
 
-A Claude Code-native engine that turns one job posting into a tailored resume plus
-staged outreach, and logs it. You chat with it; it edits your materials and runs the
-loop. It stops short of hitting submit so every application still gets a human glance.
+A tailoring and outreach engine for internship applications. Given a job posting, it
+classifies the role, cuts a one-page resume from your master, drafts a cover letter
+and outreach, records the application, and refuses to call any of it ready until a
+gate has checked the rendered artifacts.
 
-## How it works
-Open this folder in Claude Code (or the desktop app's Code tab). CLAUDE.md is the
-operating brain. For any job, run:
-
-    /apply <path to JD.txt, or a job URL, or paste the JD text>
-
-Claude will classify the role, choose which entries of templates/master-resume.tex to
-keep, render and check a one-page PDF, write a cover letter, draft artifact-led
-outreach, and record the application. Everything for one job lands in one folder,
-`job-content/<Company> - <Role>/`. Then you review and send.
-
-content/portfolio.yaml is NOT a resume source. templates/master-resume.tex holds
-every entry at final wording and a tailored resume is that file with whole entries
-deleted. The library is what selection reasons over, plus the skills bank behind the
-Technologies line.
-
-If a job needs a skill no existing project can show even after reframing, the loop
-runs the Build path: it names the gap, researches 2-3 candidate projects, ranks them
-on a signal rubric, and proposes the top one with a short design. On your go it builds
-it in a new standalone repo, then graduates it into portfolio.yaml so the gap closes
-for every future role in that category. You can also trigger this directly:
-
-    /build-project <a missing skill, a JD, or a domain>
-
-The strongest use is proactive: build one project for each recurring gap on your own
-time, ahead of need, so on-demand builds stay rare.
-
-## One-time setup
-1. Check the TeX engine. It is installed:
-       pdflatex --version
-   The version must match `[renderer] version` in writing-rules.toml or the gate
-   refuses to render, because the character transforms pdfTeX applies were measured
-   against one version and are only true of that version. If you are setting this up
-   fresh: `brew install --cask basictex` then `sudo tlmgr install lastpage`.
-2. Keep content/portfolio.yaml accurate. Every line marked CONFIRM needs a real
-   value, and `placeholder-marker` now BLOCKS a CONFIRM from rendering, so an
-   unfilled field fails the run rather than shipping on a resume. The skills bank
-   additionally needs `used_in` on every entry: a skill no portfolio entry evidences
-   cannot be emitted at all. Five entries sit at `used_in: []` today.
-3. Optional keys (both have free tiers):
-       export GITHUB_TOKEN=...    # raises GitHub API rate limits for email finding
-       export HUNTER_API_KEY=...  # verifies guessed emails before you send
-
-## One page is a ceiling, and there is a floor
-`resume-one-page` catches overflow. `[cut] target_fill` catches the other end: a cut
-that leaves the page a fifth empty reads as thin experience and wastes space an entry
-could have occupied. Both are enforced on the rendered PDF, so neither is eyeballed.
-The floor is calibrated by rendering every one-page cut of the master, not chosen.
-
-## Layout
-    CLAUDE.md                 operating rules + the per-job loop + autonomy boundary
-    docs/SESSION-BRIEF.md     decisions already made, and why; read before changing one
-    content/portfolio.yaml    selection library + skills bank with used_in provenance
-    content/rite-internship.yaml  the Rite dossier: metrics, conditions, do_not_claim
-    content/internal/         gitignored sidecars; internal_only never enters an artifact
-    templates/master-resume.tex  every entry at final wording, two pages by design
-    job-content/<job>/        one folder per application, constant filenames inside
-    scripts/fetch_jd.py       posting URL -> plain-text JD (via each board's JSON API)
-    scripts/cut_resume.py     master -> tailored one-page .tex, by deleting entries
-    scripts/select_skills.py  the Technologies line, selected and ordered per posting
-    scripts/cover_letter.py   letter scaffold and word count (the prose is yours)
-    scripts/outreach.py       outreach draft, with verification status per target
-    scripts/application.py    the application record, the tracker view, follow-ups
-    scripts/find_emails.py    GitHub commit-email finder + pattern/verify
-    outreach/playbook.md      who to contact, what to send, message templates
-    make queue                every view over the records, served, never a file
-
-### The enforcement layer
-    writing-rules.toml        the canonical rules. The only place a rule is stated
-    WRITING-RULES.md          generated from it. Never hand edit
-    scripts/lint_writing.py   the checker. Exit 2 means the checks never ran
-    scripts/apply_gate.py     the gate. Nothing is send-ready until it exits 0
-    tests/negative_control.py every rule demonstrated capable of failing
-    tests/gate_control.py     every gate refusal demonstrated
-    tests/path_control.py     the loop against a job name built to break quoting
-    Makefile                  make lint / controls / paths / tracker / due / gate
-
-## Daily flow
-- Pull fresh roles from the fast-updating lists (SimplifyJobs, and the zshah101 RSS
-  feed for early drops). Star/subscribe so new postings come to you.
-- For each promising one: `/apply <url>`, review the staged folder, send.
-- After sending: `scripts/application.py --sent "<folder>"`, then `make due` tells you
-  when the single follow-up is owed.
-- Before committing anything: `make lint` and `make controls`.
-- Batch the warm-referral asks weekly; they outperform cold outreach.
+It stops at the point of submission. Deliberately.
 
 ## What it will not do
-Auto-submit applications or auto-send emails. It stages everything ready to go; you
-approve. There is also no candidate-side apply API to build against: the job board
-read endpoints are public, but Greenhouse's apply endpoint takes the employer's key
-and Workday's is OAuth scoped to the employer tenant. Browser automation against a
-careers form is the only route left, and it violates most sites' terms and risks the
-candidacy. See the autonomy boundary section in CLAUDE.md.
 
-It also will not scrape LinkedIn, and will not present an unverified pattern address
-as a target ready to send.
+Read this before deciding whether it is the tool you want.
+
+- **It does not submit applications.** There is no candidate-side apply API to build
+  against. Greenhouse's job board READ endpoints are public, which is what the
+  fetcher uses; its apply endpoint authenticates with the employer's own key, and
+  Workday's recruiting API is OAuth-scoped to the employer's tenant. Browser
+  automation against a careers form is the only remaining route: it violates most
+  sites' terms, it risks the candidacy, and it cannot be tested without submitting
+  real applications to real employers. Please do not open an issue asking for it.
+- **It does not send email or LinkedIn requests.** It writes messages and stages
+  them. You press send.
+- **It does not scrape LinkedIn.** What it emits is a URL to open and a search string
+  to paste. Profiles are recorded by hand, after a human looks at them.
+- **It does not invent numbers.** Every metric in a bullet has to trace to something
+  you can show. A bullet that needs a figure you do not have stays qualitative.
+
+## Setup
+
+Needs Python 3.11+ and a TeX distribution providing `pdflatex`.
+
+```
+git clone <this repo> && cd job-hunt
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+make setup      # checks the toolchain, creates profile/, prints what to fill in
+make doctor     # what is configured and what is not
+```
+
+`make setup` is idempotent and never overwrites. Run it twice and the second run
+tells you what is still outstanding.
+
+Then fill in, in this order:
+
+1. `profile/profile.toml`: your name, school, graduation, work authorisation.
+2. `profile/templates/master-resume.tex`: your resume at final wording, every entry
+   you might ever use, each delimited by `%% ENTRY: <id>` / `%% END ENTRY: <id>`.
+   Two pages here is normal; one page is the ceiling for a tailored *cut*.
+3. `profile/content/portfolio.yaml`: the same entries as tagged content. Ids MUST
+   match the `%% ENTRY` markers.
+4. `profile/writing-rules.toml`: your rules. Edit freely.
+5. `profile/.env`: optional API keys.
+
+Then `make lock-master`, which records the master a cut must come from.
+
+## Where your data lives
+
+Everything personal is under `profile/`, which is gitignored whole:
+
+```
+profile/
+  profile.toml              you: name, school, graduation, authorisation
+  writing-rules.toml        your rules, and the artifact registry
+  templates/master-resume.tex
+  content/portfolio.yaml    the tagged content library and skills bank
+  content/contacts.yaml     real people. NEVER COMMITTED. See below.
+  job-content/<Company> - <Role>/    one folder per application
+  .env                      API keys
+```
+
+`profile.example/` is committed and holds the structure with worked dummy content.
+It is what `make setup` copies.
+
+Point at a different directory with `JOB_HUNT_PROFILE=/path`, or `[profile] dir` in
+`engine.toml`. One checkout can serve two people.
+
+### contacts.yaml stays on your machine
+
+`profile/content/contacts.yaml` holds real people's names, corporate email addresses
+and profile URLs. Every one of them was gathered from public sources, and none of
+them volunteered their details for this purpose. Public is not the same as
+volunteered.
+
+It is gitignored, it has no counterpart in `profile.example/`, and `make setup`
+creates it empty. Do not commit it, paste it into an issue, or hand it to a
+collaborator.
+
+## The daily flow
+
+```
+make queue        # serves the work queue on 127.0.0.1:8765
+```
+
+Three tabs, all views over `profile/job-content/*/application.json`, which is the
+only store. Nothing is written to disk as a second copy, because a view on disk
+drifts the moment a record changes and read-only does not exempt it.
+
+- **applications**: every posting, filterable by status and progress. Defaults to
+  rows with something outstanding rather than everything.
+- **send queue**: the daily LinkedIn batch and the email batch, best fit first,
+  verified addresses only.
+- **tracker**: the whole table.
+
+A row with no JD shows a paste box; submitting runs fetch, generate and gate as
+background steps. `open` opens the employer's form in a tab and marks the row
+opened, with the time. It does not tick applied and does not submit anything: you
+come back and either tick applied or dismiss the row with a reason.
+
+Per job, by hand:
+
+```
+.venv/bin/python scripts/fetch_jd.py <url>
+.venv/bin/python scripts/generate.py --job "<folder>" --rank <ids> --primary <tag>
+.venv/bin/python scripts/apply_gate.py --snapshot
+.venv/bin/python scripts/apply_gate.py --run --job "<folder>"
+```
+
+The gate renders with pdflatex, proves the PDF it checks is the one it just
+rendered, and lints the fresh artifacts. Exit 0 means ready for your review. Exit 2
+is the gate itself failing, which is a refusal, never a pass.
+
+## Checks
+
+```
+make lint              the rules over every file
+make controls          every rule demonstrated capable of failing
+make doctor SUITES=1   configuration plus the checks
+```
+
+`make controls` is the one to understand. Every enforced rule ships with a fixture
+proving it fires; a rule with no fixture fails the run by name. See CONTRIBUTING.md.
+
+## Reading further
+
+- `ARCHITECTURE.md`: the parts that are not obvious from the code
+- `CONTRIBUTING.md`: the standard a change is held to
+- `CLAUDE.md`: the operating loop, if you drive this with an agent
+- `profile/WRITING-RULES.md`: generated from your rules; never edited by hand
