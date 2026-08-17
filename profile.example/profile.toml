@@ -1,0 +1,44 @@
+# Who this profile is for. CLAUDE.md used to state these inline, which made the
+# operating manual unshareable: it opened "You are the user's job-search operator"
+# and named one person's school, graduation date and visa status throughout.
+#
+# The loop and the operating rules stayed in the repo. These facts came here.
+# Fill every field. `make doctor` reports which are still example content.
+
+[person]
+# The full name a recruiter reads. It signs the cover letter and heads the resume,
+# so it matches the resume header exactly.
+full_name = "Your Full Name"
+email = "you@example.edu"
+phone = "+1 555 0100"
+# Optional. Left empty they are simply omitted rather than rendered blank.
+github = "https://github.com/yourhandle"
+linkedin = "https://www.linkedin.com/in/yourhandle/"
+website = ""
+
+[education]
+school = "Your University"
+degree = "Computer Science and Engineering"
+# The graduation date is stated in exactly one place now. It used to sit in three
+# and they disagreed for months: the master resume and the portfolio said one date,
+# CLAUDE.md said another.
+graduation = "June 2028"
+
+[authorisation]
+# What the loop checks a posting against. `status` is free text for a human; the
+# two flags are what the eligibility gate actually reads.
+status = "F-1 student, CPT/OPT eligible"
+# A posting demanding US citizenship or a clearance is a hard stop.
+needs_citizenship_is_blocker = true
+# "No sponsorship now or in the future" is a soft stop: recorded, not skipped,
+# because CPT and OPT cover a student internship.
+no_sponsorship_is_blocker = false
+
+[positioning]
+# One paragraph in the person's own words. This is what the operator leads with
+# when choosing which projects to surface, and it is the only place the pitch is
+# written down. Replace it: a generic version of this is worse than none.
+wedge = """
+Builder profile. The strongest material is shipped work rather than coursework,
+so lead with evidence of building real things and let that be the wedge.
+"""

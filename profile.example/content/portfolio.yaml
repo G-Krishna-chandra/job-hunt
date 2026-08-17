@@ -1,0 +1,136 @@
+# ============================================================================
+# MASTER CONTENT LIBRARY
+# ----------------------------------------------------------------------------
+# The superset of everything that could ever go on a resume. It is NOT a resume
+# source: templates/master-resume.tex holds every entry at final wording, and a
+# tailored resume is that file with whole entries deleted. This library is the
+# reasoning aid behind which ids to keep, and the content behind outreach and the
+# gap check. Nothing renders from it.
+#
+# Ids here MUST match the `%% ENTRY: <id>` markers in the master resume. That
+# pairing is what lets a check say "this cut kept an entry the library says is not
+# ready", so a new id needs both halves.
+#
+# TAG TAXONOMY (a job gets a primary + secondary tag; items are pulled to match)
+#   systems   -> low-level, compilers, perf, runtimes, OS, C/C++, GPU/accel
+#   ai_ml     -> RAG, LLM inference/training, ML, CV, rating/eval systems
+#   fullstack -> product, web/app, devtools, APIs, shipping user-facing software
+#   infra     -> pipelines, orchestration, data plumbing, deploy
+#
+# NEVER INVENT A NUMBER. Every metric here traces to something you can show: a
+# benchmark you ran, a README, a dashboard. A bullet that needs a figure you do not
+# have stays qualitative.
+# ============================================================================
+
+identity:
+  name: Your Full Name
+  contact:
+    email: "you@example.edu"
+    phone: "+1 555 0100"
+    location: "Your City, ST"
+    github: "github.com/yourhandle"
+    linkedin: ""
+    website: ""
+
+education:
+  school: Your University
+  degree: "B.S. Computer Science & Engineering"
+  grad: "June 2028"
+  location: "Your City, ST"
+  gpa: ""
+  # 4 to 6 of these go on a tailored resume, chosen by primary tag.
+  coursework_bank:
+    - name: "Data Structures & Algorithms"
+      tags: [systems, ai_ml, fullstack]
+    - name: "Advanced Programming"
+      tags: [systems, fullstack]
+    - name: "Linear Algebra"
+      tags: [ai_ml, systems]
+    - name: "Probability & Statistics"
+      tags: [ai_ml]
+    - name: "Discrete Mathematics"
+      tags: [systems, ai_ml]
+
+# Per-entry rules the drafter must obey: what you may claim, and what you may not.
+# Written per entry because ownership differs. On a team project, say what YOU did.
+generation_rules:
+  - id: internship
+    ownership_verbs: [built, added, measured]
+    do_not_claim:
+      - "owning a system that a team owned"
+      - "a metric from a dashboard you did not build"
+
+# The skills line is selected from this bank, never written by hand. `used_in` is
+# the provenance and it is load bearing: a skill whose used_in is empty CANNOT be
+# emitted, whatever the posting asks for. That is the anti-stuffing rule.
+skills_bank:
+  - name: "C++"
+    group: languages
+    evidence: production
+    used_in: [parser]
+  - name: "Python"
+    group: languages
+    evidence: production
+    used_in: [pipeline, internship]
+  - name: "TypeScript"
+    group: languages
+    evidence: production
+    used_in: [internship]
+  - name: "PostgreSQL"
+    group: data
+    evidence: production
+    used_in: [internship]
+  - name: "Docker"
+    group: infrastructure
+    evidence: production
+    used_in: [pipeline]
+  - name: "Git"
+    group: infrastructure
+    evidence: production
+    used_in: [parser, pipeline, internship]
+
+experience:
+  - id: internship
+    org: Example Company
+    role: Software Engineering Intern
+    location: "Your City, ST"
+    dates: "June 2026 to present"
+    tags: [fullstack, infra]
+    signal: 4
+    # One framing per tag. `default` is used when no tag matches.
+    bullets:
+      default:
+        - "Built a service that turned a manual weekly report into a scheduled job, cutting the time to produce it from four hours to twelve minutes"
+        - "Added a regression suite over the report's numbers, catching two errors that had shipped silently the previous quarter"
+      infra:
+        - "Replaced a manual weekly report with a scheduled job, four hours down to twelve minutes"
+        - "Added schema checks that fail the run rather than loading rows they cannot validate"
+
+projects:
+  - id: parser
+    name: Example Parser
+    tags: [systems]
+    signal: 4
+    stack: ["C++17", "CMake"]
+    link: "https://github.com/yourhandle/example-parser"
+    bullets:
+      default:
+        - "Wrote a recursive descent parser in C++17 with error recovery that reports every syntax error in one pass rather than stopping at the first"
+        - "Benchmarked against a reference implementation at 1.8x faster on a 40k line corpus, with the difference tracing to string interning"
+      systems:
+        - "Recursive descent parser in C++17, 1.8x a reference implementation on a 40k line corpus"
+        - "Profiled the gap to string interning rather than guessing at it"
+
+  - id: pipeline
+    name: Example Pipeline
+    tags: [infra, fullstack]
+    signal: 3
+    stack: ["Python", "Docker", "PostgreSQL"]
+    link: "https://github.com/yourhandle/example-pipeline"
+    bullets:
+      default:
+        - "Built a nightly ingest that validates a public dataset against a schema and refuses the run rather than loading rows it cannot check"
+        - "Measured validation at 4 percent of runtime, which is what made refusing cheap enough to be the default"
+      infra:
+        - "Nightly ingest with schema validation that refuses rather than degrades"
+        - "Validation costs 4 percent of runtime, measured, which is why it is always on"

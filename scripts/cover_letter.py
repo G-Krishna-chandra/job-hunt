@@ -31,6 +31,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import profile_paths
 
 # Under this many words the body is a skeleton rather than a letter, so a drafting
 # pass may replace it. Above it, somebody has written something and nothing
@@ -43,7 +44,7 @@ BODY_END = "%% BODY END"
 
 def preamble():
     """The master's preamble, read rather than copied, minus the resume-only bits."""
-    master = os.path.join(ROOT, "templates", "master-resume.tex")
+    master = profile_paths.profile_path("templates", "master-resume.tex")
     text = open(master, encoding="utf-8").read()
     if "\\begin{document}" not in text:
         raise SystemExit(f"{master} has no \\begin{{document}}")
@@ -208,7 +209,7 @@ def write_body(job, paragraphs):
 def _entry_bullets(entry_id):
     """The highlight lines of one master entry, as sentences. -> [str]"""
     import re
-    master = os.path.join(ROOT, "templates", "master-resume.tex")
+    master = profile_paths.profile_path("templates", "master-resume.tex")
     text = open(master, encoding="utf-8").read()
     m = re.search(r"%%\s*ENTRY:\s*%s\b(.*?)%%\s*END ENTRY" % re.escape(entry_id),
                   text, re.S)
@@ -226,7 +227,7 @@ def _entry_bullets(entry_id):
 def _entry_title(entry_id):
     """The bold heading of an entry, for naming it in prose."""
     import re
-    master = os.path.join(ROOT, "templates", "master-resume.tex")
+    master = profile_paths.profile_path("templates", "master-resume.tex")
     text = open(master, encoding="utf-8").read()
     m = re.search(r"%%\s*ENTRY:\s*%s\b(.*?)%%\s*END ENTRY" % re.escape(entry_id),
                   text, re.S)
@@ -324,7 +325,8 @@ def tex_escape(text):
 
 def _skills_bank():
     import yaml
-    with open(os.path.join(ROOT, "content", "portfolio.yaml"), encoding="utf-8") as f:
+    with open(profile_paths.profile_path("content", "portfolio.yaml"),
+              encoding="utf-8") as f:
         return (yaml.safe_load(f) or {}).get("skills_bank", [])
 
 
@@ -445,7 +447,7 @@ def draft_paragraphs(job):
 
 def _range():
     import tomllib
-    with open(os.path.join(ROOT, "writing-rules.toml"), "rb") as f:
+    with open(profile_paths.config_path(), "rb") as f:
         cl = tomllib.load(f).get("cover_letter", {})
     return cl.get("min_words", 250) + 10, cl.get("max_words", 350) - 10
 

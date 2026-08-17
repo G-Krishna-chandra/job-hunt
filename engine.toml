@@ -1,0 +1,10 @@
+# Engine configuration. This file is about the INSTALLATION, not about one person:
+# it says where the personal data lives and nothing else. Everything that is a
+# judgment or a preference lives in the profile's own writing-rules.toml.
+#
+# Override without editing this file by exporting JOB_HUNT_PROFILE=/path, which is
+# how the suites run against a throwaway profile and how one checkout can serve two
+# people.
+
+[profile]
+dir = "profile"

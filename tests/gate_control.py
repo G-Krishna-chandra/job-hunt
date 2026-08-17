@@ -17,6 +17,10 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import profile_paths  # noqa: E402
+
+PROFILE_REL = profile_paths.rel_to_engine(profile_paths.profile_dir(required=False))
 PY = sys.executable
 GATE = os.path.join(ROOT, "scripts", "apply_gate.py")
 # Generated rather than pointed at a real draft. This was outreach/RESPEC.md and
@@ -28,7 +32,10 @@ OUTREACH = "outreach/_gate_control.md"
 # sends is what was checked. Cutting a fresh one per run would test the cutter
 # rather than the gate.
 JOB = "NVIDIA - Software Engineering Intern, Dynamo"
-TEX = f"job-content/{JOB}/Your Full Name's Resume.tex"
+# Profile-relative: the artifacts a gate looks at live in the profile now, and the
+# gate resolves --resume-tex against it.
+TEX = os.path.join(PROFILE_REL, "job-content", JOB,
+                   "Your Full Name's Resume.tex")
 EN_DASH, EM_DASH = "\u2013", "\u2014"
 # Assembled so this file carries no live pragma of its own.
 PRAGMA = "writing-" + "lint:"
@@ -143,15 +150,15 @@ def main():
     # 5. linter exit 2 is a refusal, not a pass. The config stays parseable so the
     #    gate itself starts; the linter then refuses to run because a rule is marked
     #    enforced with no implementation behind it.
-    with Saved("writing-rules.toml"):
-        with open(os.path.join(ROOT, "writing-rules.toml"), "a") as f:
+    with Saved(os.path.join(PROFILE_REL, "writing-rules.toml")):
+        with open(profile_paths.config_path(), "a") as f:
             f.write('\n[[rules]]\nid = "a-rule-with-no-code"\nstatus = "enforced"\n'
                     'title = "control: enforced with nothing implementing it"\n')
         results.append(expect("linter exit 2", run_gate(), "linter-error-is-refusal"))
 
     # 5b. the gate's own config being unreadable is exit 2, never a quiet pass
-    with Saved("writing-rules.toml"):
-        with open(os.path.join(ROOT, "writing-rules.toml"), "w") as f:
+    with Saved(os.path.join(PROFILE_REL, "writing-rules.toml")):
+        with open(profile_paths.config_path(), "w") as f:
             f.write("this is not = valid toml [[[\n")
         proc = run_gate()
         ok = proc.returncode == 2 and "no check can run" in (proc.stdout + proc.stderr)
@@ -160,16 +167,16 @@ def main():
         results.append(ok)
 
     # 6. template identity: a cut taken from an uncommitted master
-    with Saved("templates/master-resume.tex"):
-        p = os.path.join(ROOT, "templates", "master-resume.tex")
+    with Saved(os.path.join(PROFILE_REL, "templates", "master-resume.tex")):
+        p = profile_paths.profile_path("templates", "master-resume.tex")
         s = open(p, encoding="utf-8").read().replace(
             "\\section{Education}", "\\section{Education and Awards}", 1)
         open(p, "w", encoding="utf-8").write(s)
         results.append(expect("template identity", run_gate(), "template-identity"))
 
     # 6b. renderer pin: the transform table is only true of the measured engine
-    with Saved("writing-rules.toml"):
-        p = os.path.join(ROOT, "writing-rules.toml")
+    with Saved(os.path.join(PROFILE_REL, "writing-rules.toml")):
+        p = profile_paths.config_path()
         s = open(p, encoding="utf-8").read().replace(
             'version = "3.141592653-2.6-1.40.29"', 'version = "0.0.0-not-installed"', 1)
         open(p, "w", encoding="utf-8").write(s)
@@ -183,10 +190,10 @@ def main():
     #    each per job file exactly rather than globbing job-content/*/*.tex, so a
     #    stray file dropped next to the real artifacts still fails naming itself.
     with Saved(f"job-content/{JOB}/notes.txt"):
-        with open(os.path.join(ROOT, "job-content", JOB, "notes.txt"), "w") as f:
+        with open(profile_paths.profile_path("job-content", JOB, "notes.txt"), "w") as f:
             f.write("a scratch file no registry entry covers\n")
         proc = subprocess.run([PY, GATE, "--snapshot"], capture_output=True, cwd=ROOT)
-        with open(os.path.join(ROOT, "job-content", JOB, "notes.txt"), "a") as f:
+        with open(profile_paths.profile_path("job-content", JOB, "notes.txt"), "a") as f:
             f.write("written after the snapshot\n")
         proc = subprocess.run(
             [PY, GATE, "--run", "--resume-tex", TEX, "--outreach", OUTREACH],

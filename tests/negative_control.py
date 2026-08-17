@@ -21,6 +21,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import profile_paths  # noqa: E402
 FIX = os.path.join(HERE, "fixtures")
 LINTER = os.path.join(ROOT, "scripts", "lint_writing.py")
 PY = sys.executable
@@ -241,7 +243,7 @@ def render_master_pdf():
         return None
     out_dir = os.path.join(FIX, "tex")
     os.makedirs(out_dir, exist_ok=True)
-    master = os.path.join(ROOT, "templates", "master-resume.tex")
+    master = profile_paths.profile_path("templates", "master-resume.tex")
     proc = subprocess.run(
         ["pdflatex", "-interaction=nonstopmode", "-halt-on-error",
          "-output-directory", out_dir, master],

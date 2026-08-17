@@ -1,5 +1,5 @@
 # Hand run entry point. Same checker as the /apply gate and the pre-commit hook.
-.PHONY: lint controls paths characterize manifest due queue \
+.PHONY: setup doctor lock-master lint controls paths characterize manifest due queue \
         queue-control cap-control outreach-control gate
 
 PY := .venv/bin/python
@@ -8,6 +8,15 @@ PY := .venv/bin/python
 # them in NUL delimited the way the pre-commit hook does.
 PATHS ?=
 JOB ?=
+
+setup:                ## first run: check the toolchain, create profile/, say what to fill in
+	$(PY) scripts/setup.py
+
+doctor:                ## what is configured and what is not; SUITES=1 also runs the checks
+	$(PY) scripts/doctor.py
+
+lock-master:          ## record the master resume as the one tailored cuts must come from
+	$(PY) scripts/apply_gate.py --lock-master
 
 lint:                 ## sweep the repo, or PATHS='job-content/.../x.tex' for one ignored file
 ifeq ($(PATHS),)

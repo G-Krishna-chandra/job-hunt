@@ -72,9 +72,15 @@ def load_config(root):
         raise LinterError(f"needs Python 3.11+ for tomllib: {e}")
     path = os.path.join(root, CONFIG_NAME)
     if not os.path.exists(path):
-        path = os.path.join(ROOT, CONFIG_NAME)                 # fixture roots fall back
+        # Fixture roots carry their own config and fall back to the canonical one,
+        # which lives in the PROFILE now: the rules are one person's preferences and
+        # a second person edits their own copy without touching the linter.
+        import profile_paths
+        path = profile_paths.config_path(required=False)
     if not os.path.exists(path):
-        raise LinterError(f"no {CONFIG_NAME} found for root {root}")
+        raise LinterError(
+            f"no {CONFIG_NAME} found for root {root}, and none in the profile at "
+            f"{profile_paths.profile_dir(required=False)}. Run make setup.")
     with open(path, "rb") as f:
         cfg = tomllib.load(f)
     cfg["_path"] = path
@@ -108,6 +114,26 @@ def _name(ch):
 # file collection
 # --------------------------------------------------------------------------
 
+def _data_root(root):
+    """Where THIS root's personal artifacts live.
+
+    A fixture root is self-contained: it carries its own job-content/ and its own
+    config, so personal patterns resolve inside it exactly as before. The engine
+    root is not self-contained any more. Its resume, portfolio and applications are
+    in the profile, so a config pattern like "job-content/*/outreach.md" is
+    profile-relative, the same way [job_folder] root always was.
+
+    Without this the rules quietly stop applying: the sweep walks the profile and
+    finds the files, but every scope and glob keyed off a repo-relative pattern
+    misses them, so postings get linted as if they were the user's prose and his
+    drafts get checked by nothing.
+    """
+    import profile_paths
+    if os.path.abspath(root) == profile_paths.ENGINE_ROOT:
+        return profile_paths.profile_dir(required=False)
+    return root
+
+
 def _excluded(rel, cfg):
     for entry in cfg.get("scan", {}).get("exclude_paths", []):
         p = entry["path"]
@@ -129,17 +155,31 @@ def _input_scoped(rel, cfg):
     return False
 
 
+def _scope_rel(path, root, data):
+    """The path a config pattern is matched against."""
+    ap = os.path.abspath(path)
+    if data and data != root and ap.startswith(os.path.abspath(data) + os.sep):
+        return os.path.relpath(ap, data)
+    return os.path.relpath(ap, root)
+
+
 def collect_files(root, cfg):
     scan = cfg.get("scan", {})
     exts = set(scan.get("extensions", []))
     extra = set(scan.get("extra_files", []))
     skip_dirs = set(scan.get("exclude_dirs", []))
     out = []
+    data = _data_root(root)
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [d for d in dirnames if d not in skip_dirs]
         for fn in filenames:
             path = os.path.join(dirpath, fn)
-            rel = os.path.relpath(path, root)
+            # A file inside the profile is matched by its path RELATIVE TO THE
+            # PROFILE, because that is what the config's patterns are written
+            # against. Matched against the engine root instead, every scope silently
+            # stops applying: a fetched posting stops being input-scoped and gets
+            # linted as if an employer's prose were the user's to fix.
+            rel = _scope_rel(path, root, data)
             if _excluded(rel, cfg) or _input_scoped(rel, cfg):
                 continue
             if os.path.splitext(fn)[1].lower() in exts or fn in extra:
@@ -270,7 +310,7 @@ def _resume_data_files(root, cfg):
     the Typst data path was retired; leaving it on .yaml would have left these
     checks running over nothing while still reporting clean."""
     pattern = cfg.get("artifacts", {}).get("resume_data_glob", "resumes/*.tex")
-    return sorted(glob.glob(os.path.join(root, pattern)))
+    return sorted(glob.glob(os.path.join(_data_root(root), pattern)))
 
 
 def check_placeholders(root, cfg):
@@ -318,7 +358,8 @@ def check_not_ready(root, cfg):
     """
     art = cfg.get("artifacts", {})
     marker = art.get("not_ready_marker")
-    portfolio = os.path.join(root, art.get("portfolio", "content/portfolio.yaml"))
+    portfolio = os.path.join(_data_root(root),
+                             art.get("portfolio", "content/portfolio.yaml"))
     if not marker or not os.path.exists(portfolio):
         return []
     data = _load_yaml(portfolio)
@@ -351,7 +392,7 @@ def check_font_floor(root, cfg):
     named = {(s["file"], s["line"]): s["size_pt"] for s in font.get("sub_floor_sites", [])}
     findings = []
     for rel in font.get("files", []):
-        path = os.path.join(root, rel)
+        path = os.path.join(_data_root(root), rel)
         if not os.path.exists(path):
             continue
         for i, line in enumerate(read_lines(path), 1):
@@ -428,9 +469,9 @@ def check_tex_markup_shorthands(root, cfg):
     shorthands = tm.get("shorthands", [])
     if not shorthands:
         return []
-    targets = [os.path.join(root, rel) for rel in tm.get("files", [])]
+    targets = [os.path.join(_data_root(root), rel) for rel in tm.get("files", [])]
     for pattern in tm.get("globs", []):
-        targets += sorted(glob.glob(os.path.join(root, pattern)))
+        targets += sorted(glob.glob(os.path.join(_data_root(root), pattern)))
     findings = []
     for path in dict.fromkeys(targets):
         if not os.path.exists(path):
@@ -532,6 +573,7 @@ CLAIM_SHAPED = re.compile(r"^[A-Z]|[0-9+#._]")
 
 
 def _vocabulary(root, sources):
+    root = _data_root(root)
     vocab = set()
     for rel in sources:
         path = os.path.join(root, rel)
@@ -579,7 +621,7 @@ def check_reframe_vocabulary(root, cfg):
         if not pattern:
             continue
         is_letter = pattern == rf.get("cover_letter_glob")
-        for path in sorted(glob.glob(os.path.join(root, pattern))):
+        for path in sorted(glob.glob(os.path.join(_data_root(root), pattern))):
             targets.append((path, is_letter))
 
     for path, is_letter in targets:
@@ -672,7 +714,7 @@ def check_skill_provenance(root, cfg):
     bank_key = skills_cfg.get("bank")
     if not bank_key:
         return []
-    portfolio = os.path.join(root, cfg.get("artifacts", {}).get(
+    portfolio = os.path.join(_data_root(root), cfg.get("artifacts", {}).get(
         "portfolio", "content/portfolio.yaml"))
     if not os.path.exists(portfolio):
         return []
@@ -733,7 +775,7 @@ def check_skill_provenance(root, cfg):
 
 def _application_records(root, cfg):
     jf = cfg.get("job_folder", {})
-    pattern = os.path.join(root, jf.get("root", "job-content"), "*",
+    pattern = os.path.join(_data_root(root), jf.get("root", "job-content"), "*",
                            jf.get("record", "application.json"))
     return sorted(glob.glob(pattern))
 
@@ -829,7 +871,8 @@ def _require_config(cfg, section, key, rule_id):
     value = (cfg.get(section) or {}).get(key)
     if value:
         return value
-    if cfg.get("_path") == os.path.join(ROOT, CONFIG_NAME):
+    import profile_paths
+    if cfg.get("_path") == profile_paths.config_path(required=False):
         raise LinterError(
             f"{rule_id} is enforced but [{section}] {key} is missing from "
             f"{CONFIG_NAME}, so the check would pass everything silently")
@@ -907,7 +950,7 @@ def check_unstated_antecedent(root, cfg):
     if not glob_pat:
         return []
     findings = []
-    for path in sorted(glob.glob(os.path.join(root, glob_pat))):
+    for path in sorted(glob.glob(os.path.join(_data_root(root), glob_pat))):
         for text, first_line in _message_blocks(path):
             low = text.lower()
 
@@ -966,7 +1009,7 @@ def check_outreach_template_version(root, cfg):
     current = outreach.template_fingerprint()
     prefix = outreach.TEMPLATE_STAMP_PREFIX
     findings = []
-    for path in sorted(glob.glob(os.path.join(root, glob_pat))):
+    for path in sorted(glob.glob(os.path.join(_data_root(root), glob_pat))):
         with open(path, encoding="utf-8") as f:
             lines = f.read().splitlines()
         stamped = [(i, l) for i, l in enumerate(lines, 1) if l.startswith(prefix)]
@@ -1069,7 +1112,7 @@ def check_letter_resume_consistency(root, cfg):
     bank_key = skills_cfg.get("bank")
     if not (jf and bank_key):
         return []
-    portfolio = os.path.join(root, cfg.get("artifacts", {}).get(
+    portfolio = os.path.join(_data_root(root), cfg.get("artifacts", {}).get(
         "portfolio", "content/portfolio.yaml"))
     if not os.path.exists(portfolio):
         return []
@@ -1079,7 +1122,7 @@ def check_letter_resume_consistency(root, cfg):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import cover_letter
     findings = []
-    root_dir = os.path.join(root, jf.get("root", "job-content"))
+    root_dir = os.path.join(_data_root(root), jf.get("root", "job-content"))
     for folder in sorted(glob.glob(os.path.join(root_dir, "*"))):
         letter = os.path.join(folder, jf.get("cover_tex", ""))
         resume = os.path.join(folder, jf.get("resume_tex", ""))
@@ -1153,7 +1196,8 @@ def check_acronym_expansion(root, cfg):
     jd_name = rf.get("cover_letter_extra_source", "job-description.md")
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     findings = []
-    for path in sorted(glob.glob(os.path.join(root, rf["cover_letter_glob"]))):
+    for path in sorted(glob.glob(os.path.join(_data_root(root),
+                                             rf["cover_letter_glob"]))):
         jd_path = os.path.join(os.path.dirname(path), jd_name)
         if not os.path.exists(jd_path):
             continue
@@ -1227,7 +1271,7 @@ def check_cover_letter_length(root, cfg):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import cover_letter
     findings = []
-    for path in sorted(glob.glob(os.path.join(root, pattern))):
+    for path in sorted(glob.glob(os.path.join(_data_root(root), pattern))):
         lines = read_lines(path)
         allowed, _ = parse_pragmas(lines, path)
         try:
@@ -1292,7 +1336,7 @@ def _pipeline_pdfs(root, cfg):
     pattern = os.path.splitext(art.get("resume_data_glob", "resumes/*.tex"))[0] + ".pdf"
     sources = art.get("pdf_sibling_extensions", [".yaml", ".tex"])
     out = []
-    for path in sorted(glob.glob(os.path.join(root, pattern))):
+    for path in sorted(glob.glob(os.path.join(_data_root(root), pattern))):
         if art.get("pdf_requires_sibling_data", True):
             stem = os.path.splitext(path)[0]
             if not any(os.path.exists(stem + ext) for ext in sources):
@@ -1340,8 +1384,15 @@ def check_pdf(path, cfg):
                 ))
     floor = cfg.get("cut", {}).get("target_fill")
     cover_glob = cfg.get("cover_letter", {}).get("pdf_glob")
+    # Matched relative to the PROFILE, like every other artifact pattern. Matched
+    # against the engine root instead, this exemption silently stopped applying when
+    # the artifacts moved, and the effect was a check getting quietly STRICTER: every
+    # cover letter began failing a fill floor that exists for resumes, because a
+    # resume that underfills wasted a cut entry and a letter that fills a page is a
+    # letter nobody finishes. A rule that starts firing where it was exempted is as
+    # wrong as one that stops firing, and harder to notice.
     if cover_glob and fnmatch.fnmatch(
-            os.path.relpath(os.path.abspath(path), ROOT).replace(os.sep, "/"),
+            _scope_rel(path, ROOT, _data_root(ROOT)).replace(os.sep, "/"),
             cover_glob):
         floor = None            # a letter's length is its word count, not its fill
     if floor:
@@ -1392,7 +1443,8 @@ def verify_register(cfg):
     if missing:
         raise LinterError(
             f"{CONFIG_NAME} marks these enforced with no implementation: {sorted(missing)}")
-    if cfg.get("_path") == os.path.join(ROOT, CONFIG_NAME):
+    import profile_paths
+    if cfg.get("_path") == profile_paths.config_path(required=False):
         extra = IMPLEMENTED - enforced
         if extra:
             raise LinterError(
@@ -1670,7 +1722,11 @@ def main():
         if args.refresh_citations:
             return refresh_citations(cfg)
         if args.manifest:
-            out = os.path.join(ROOT, cfg.get("meta", {}).get("manifest", "WRITING-RULES.md"))
+            # The manifest is a generated view of THIS profile's rules, so it
+            # sits beside them rather than in the shared engine.
+            import profile_paths
+            out = profile_paths.profile_path(
+                cfg.get("meta", {}).get("manifest", "WRITING-RULES.md"))
             with open(out, "w", encoding="utf-8") as f:
                 f.write(render_manifest(cfg))
             print(f"wrote {os.path.relpath(out, ROOT)}")

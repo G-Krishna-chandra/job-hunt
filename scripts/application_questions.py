@@ -38,6 +38,7 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import profile_paths
 
 UA = {"User-Agent": "job-hunt-application-questions"}
 
@@ -145,7 +146,8 @@ def greenhouse_questions(url, token=None):
 
 def load_portfolio():
     import yaml
-    with open(os.path.join(ROOT, "content", "portfolio.yaml"), encoding="utf-8") as f:
+    with open(profile_paths.profile_path("content", "portfolio.yaml"),
+              encoding="utf-8") as f:
         return yaml.safe_load(f)
 
 

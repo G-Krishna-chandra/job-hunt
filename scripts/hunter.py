@@ -34,8 +34,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import profile_paths
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LEDGER = os.path.join(ROOT, "content", "hunter-ledger.json")
+LEDGER = profile_paths.profile_path("content", "hunter-ledger.json",
+                                    required=False)
 UA = {"User-Agent": "outreach-helper"}
 
 # Kept back so a later, better target is still reachable. A month's allowance spent
@@ -47,8 +50,9 @@ class Exhausted(Exception):
     """The allowance is down to its reserve. Stop rather than spend it."""
 
 
-def load_env(path=os.path.join(ROOT, ".env")):
+def load_env(path=None):
     """Read .env into the environment. No dependency, no overwrite of a real export."""
+    path = path or profile_paths.env_path(required=False)
     if not os.path.exists(path):
         return
     with open(path, encoding="utf-8") as f:

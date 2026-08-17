@@ -38,9 +38,13 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import profile_paths  # noqa: E402
+
 LINTER = os.path.join(ROOT, "scripts", "lint_writing.py")
-TEMPLATE = os.path.join(ROOT, "templates", "master-resume.tex")
-SNAPSHOT = os.path.join(ROOT, ".apply-snapshot.json")
+TEMPLATE = profile_paths.profile_path("templates", "master-resume.tex",
+                                      required=False)
+SNAPSHOT = profile_paths.profile_path(".apply-snapshot.json", required=False)
 SKIP_DIRS = {".git", ".venv", "node_modules", "__pycache__", "tests"}
 
 
@@ -59,7 +63,7 @@ def sha(path):
 def load_config():
     import tomllib
     try:
-        with open(os.path.join(ROOT, "writing-rules.toml"), "rb") as f:
+        with open(profile_paths.config_path(), "rb") as f:
             return tomllib.load(f)
     except (OSError, tomllib.TOMLDecodeError) as e:
         raise GateError(f"cannot read writing-rules.toml, so no check can run: {e}")
@@ -76,8 +80,15 @@ def walk(root):
             yield rel, path
 
 
+def data_root():
+    """What a run can produce. Only profile artifacts, so only the profile is
+    walked: walking the engine too would make every registry pattern miss, since
+    they are written relative to the profile."""
+    return profile_paths.profile_dir(required=False)
+
+
 def take_snapshot():
-    snap = {rel: sha(path) for rel, path in walk(ROOT)}
+    snap = {rel: sha(path) for rel, path in walk(data_root())}
     with open(SNAPSHOT, "w") as f:
         json.dump(snap, f, indent=0, sort_keys=True)
     return snap
@@ -91,7 +102,7 @@ def changed_since_snapshot():
         )
     with open(SNAPSHOT) as f:
         before = json.load(f)
-    now = {rel: sha(path) for rel, path in walk(ROOT)}
+    now = {rel: sha(path) for rel, path in walk(data_root())}
     return sorted([rel for rel, digest in now.items() if before.get(rel) != digest])
 
 
@@ -165,31 +176,66 @@ def check_registry(cfg, produced):
 
 
 def check_template_identity():
-    """The master a tailored resume was cut from must be the committed master.
+    """The master a tailored resume was cut from must be the one recorded here.
 
     The claim is weaker than the Typst one it replaces, and the difference is worth
     stating. That version asserted content never reached .typ source, which is what
     made the markup transform table safe for resume copy. The .tex master holds
     final wording AS markup, so that guarantee is not available at any price and
     tex-markup-shorthand checks the copy directly instead. What is left still earns
-    its place: a cut taken from an uncommitted master is an artifact the repo cannot
-    reproduce, and the tailored file alone does not record which master it came
-    from."""
-    proc = subprocess.run(
-        ["git", "-C", ROOT, "show", "HEAD:templates/master-resume.tex"],
-        capture_output=True)
-    if proc.returncode != 0:
-        return [f"template-identity  cannot read the committed template from git: "
-                f"{proc.stderr.decode().strip()}"]
-    committed = hashlib.sha256(proc.stdout).hexdigest()
-    if committed != sha(TEMPLATE):
+    its place: a cut taken from an unrecorded master is an artifact that cannot be
+    reproduced, and the tailored file alone does not record which master it came
+    from.
+
+    It used to read the master out of git HEAD. It cannot any more, and the reason
+    is deliberate rather than incidental: the master holds one person's real resume,
+    so it lives in the profile and the profile is never committed. Git is therefore
+    not available as the record of "the master as it was meant to be", and asking it
+    would make this check fail for everyone, on every run, forever.
+
+    The lock replaces it exactly. Editing the master and cutting again refuses until
+    the edit is recorded, which is the same discipline the commit used to impose,
+    and the same one sentence fix: `make lock-master`.
+    """
+    lock = profile_paths.profile_path(".master-lock.json", required=False)
+    if not os.path.exists(TEMPLATE):
+        return [f"template-identity  no master resume at {TEMPLATE}.\n"
+                f"      Run make setup, then fill it in."]
+    current = sha(TEMPLATE)
+    if not os.path.exists(lock):
         return [
-            "template-identity  templates/master-resume.tex differs from the "
-            "committed copy.\n"
-            "      A cut taken from an uncommitted master cannot be reproduced from the\n"
-            "      repo. If the edit is deliberate, commit it and cut again."
+            "template-identity  the master resume is not recorded, so a cut from it\n"
+            "      cannot be shown to be reproducible.\n"
+            "      Record it with:  make lock-master"
+        ]
+    try:
+        with open(lock) as f:
+            recorded = json.load(f).get("sha256")
+    except (OSError, json.JSONDecodeError) as e:
+        return [f"template-identity  cannot read {lock}: {e}"]
+    if recorded != current:
+        return [
+            "template-identity  the master resume differs from the recorded copy.\n"
+            "      A cut taken from an unrecorded master cannot be reproduced. If the\n"
+            "      edit is deliberate, record it with `make lock-master` and cut again."
         ]
     return []
+
+
+def lock_master():
+    """Record the master as it stands. Deliberate, never automatic."""
+    if not os.path.exists(TEMPLATE):
+        raise GateError(f"no master resume at {TEMPLATE}")
+    path = profile_paths.profile_path(".master-lock.json", required=False)
+    import datetime
+    with open(path, "w") as f:
+        json.dump({"sha256": sha(TEMPLATE),
+                   "locked_at": datetime.datetime.now().isoformat(timespec="seconds"),
+                   "note": "The master a tailored resume must be cut from. Written by "
+                           "make lock-master."}, f, indent=2)
+    print(f"recorded {profile_paths.rel_to_engine(TEMPLATE)}\n  sha256 {sha(TEMPLATE)}")
+    return 0
+
 
 
 def assert_renderer_pinned(engine):
@@ -332,7 +378,7 @@ def gate(args):
     refusals += reg_findings
 
     # 1. lint the generated sources, including deliberately gitignored ones
-    sources = [os.path.join(ROOT, r) for r, s in scoped.items() if s == "source"]
+    sources = [os.path.join(data_root(), r) for r, s in scoped.items() if s == "source"]
     if args.outreach and os.path.abspath(args.outreach) not in sources:
         sources.append(os.path.abspath(args.outreach))
     for path in source_targets:
@@ -424,10 +470,14 @@ def main():
                     help="job folder name under job-content/, gates every artifact "
                          "in it: resume, cover letter, outreach, JD, and record")
     ap.add_argument("--outreach", help="outreach draft to lint, gitignored or not")
+    ap.add_argument("--lock-master", action="store_true",
+                    help="record the master resume as the one cuts must come from")
     ap.add_argument("--test-swap-with", help=argparse.SUPPRESS)  # control only
     args = ap.parse_args()
 
     try:
+        if args.lock_master:
+            return lock_master()
         if args.snapshot:
             snap = take_snapshot()
             print(f"snapshot: {len(snap)} files recorded")

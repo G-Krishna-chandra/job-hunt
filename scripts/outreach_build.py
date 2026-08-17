@@ -31,8 +31,10 @@ import urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import profile_paths
 
-CONTACTS = os.path.join(ROOT, "content", "contacts.yaml")
+CONTACTS = profile_paths.profile_path("content", "contacts.yaml",
+                                      required=False)
 
 RECRUITER_WORDS = ("recruit", "talent", "program manager", "university relations",
                    "campus", "people ops", "sourcer", "collegiate")

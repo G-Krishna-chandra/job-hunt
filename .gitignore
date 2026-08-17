@@ -1,3 +1,18 @@
+# ---------------------------------------------------------------------------
+# THE PROFILE. Everything personal lives here and none of it is committed: the
+# master resume, the portfolio, contacts, every application folder, the API keys.
+# The engine is shared; the data is one person's.
+#
+# content/contacts.yaml is the sharpest case. It holds real people's names,
+# corporate addresses and profile URLs, gathered from public sources but never
+# volunteered to the user, let alone to anyone he shares this with. It stays local,
+# it is never committed, and it has no counterpart in profile.example/.
+#
+# profile.example/ IS committed: it is the structure and a filled-in dummy, and it
+# is what `make setup` copies.
+# ---------------------------------------------------------------------------
+profile/
+
 # Generated application material contains tailored personal content and real
 # contact addresses. The record and the fetched posting are tracked, because they
 # are the history of what was applied to; the rendered PDFs are build products.

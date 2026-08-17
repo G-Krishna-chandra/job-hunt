@@ -31,6 +31,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import profile_paths
 
 # Below this, what came back is navigation and boilerplate rather than a posting.
 # Measured: a real posting in this batch runs 600 to 1800 words; the Quantbot page,
@@ -261,7 +262,7 @@ def main():
                   "fetch failed"):
         n = sum(1 for _r, s, _d in results if s == state)
         print(f"  {state:<14} {n}")
-    out = os.path.join(ROOT, "job-content",
+    out = profile_paths.profile_path("job-content",
                        f"_cohort-{args.cohort}d-fetch.json")
     with open(out, "w", encoding="utf-8") as f:
         json.dump([{"company": r["company_name"], "title": r["title"],

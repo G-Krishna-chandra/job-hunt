@@ -37,7 +37,11 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MASTER = os.path.join(ROOT, "templates", "master-resume.tex")
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import profile_paths  # noqa: E402
+
+MASTER = profile_paths.profile_path("templates", "master-resume.tex",
+                                    required=False)
 
 ENTRY_RE = re.compile(r"^%%\s*ENTRY:\s*(\S+)\s*$")
 END_RE = re.compile(r"^%%\s*END ENTRY:\s*(\S+)\s*$")
@@ -91,7 +95,7 @@ def load_cut_config():
         import tomllib
     except ImportError:
         return {}
-    path = os.path.join(ROOT, "writing-rules.toml")
+    path = profile_paths.config_path()
     if not os.path.exists(path):
         return {}
     with open(path, "rb") as f:
@@ -286,7 +290,7 @@ def main():
         return 0
 
     if args.verify_each:
-        workdir = os.path.join(ROOT, ".fit-work")
+        workdir = profile_paths.profile_path(".fit-work", required=False)
         engine = shutil.which("pdflatex")
         if not engine:
             raise SystemExit(
@@ -339,7 +343,7 @@ def main():
     if args.fit:
         ranked = [r.strip() for r in (args.rank or "").split(",") if r.strip()]
         keep = fit(lines, ranked, cutcfg,
-                   os.path.join(ROOT, ".fit-work"))
+                   profile_paths.profile_path(".fit-work", required=False))
     elif args.keep:
         keep = {k.strip() for k in args.keep.split(",") if k.strip()}
     else:

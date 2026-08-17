@@ -49,8 +49,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import profile_paths
 
-PENDING = os.path.join(ROOT, "job-content", "_pending.json")
+PENDING = profile_paths.profile_path("job-content", "_pending.json",
+                                     required=False)
 PY = sys.executable
 
 # The selection a generate run needs. The server does not invent these: choosing
@@ -88,7 +90,7 @@ def rebuild_pending():
     import application
     rows, seen = [], set()
     was = {r["folder"].lower(): r for r in load_pending()}
-    for path in sorted(glob.glob(os.path.join(ROOT, "job-content",
+    for path in sorted(glob.glob(profile_paths.profile_path("job-content",
                                               "_cohort-*d-fetch.json"))):
         cohort = os.path.basename(path).split("-")[1].rstrip("d")
         for row in json.load(open(path, encoding="utf-8")):
@@ -635,7 +637,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == "/file":
             rel = urllib.parse.parse_qs(parts.query).get("path", [""])[0]
             full = os.path.realpath(os.path.join(ROOT, rel))
-            base = os.path.realpath(os.path.join(ROOT, "job-content"))
+            base = os.path.realpath(profile_paths.profile_path("job-content"))
             # Anything outside job-content is not this server's to hand out, and
             # ".." in a query string is the oldest trick there is.
             if not full.startswith(base + os.sep) or not os.path.isfile(full):

@@ -45,8 +45,11 @@ UNSAFE = re.compile(r'[/\\:\x00-\x1f]')
 
 
 def load_config():
+    """The active profile's rules. Not the engine's: they are one person's
+    preferences, and a second person edits their own copy."""
     import tomllib
-    with open(os.path.join(ROOT, "writing-rules.toml"), "rb") as f:
+    import profile_paths
+    with open(profile_paths.config_path(), "rb") as f:
         return tomllib.load(f)
 
 
@@ -67,7 +70,9 @@ class Job:
         cfg = cfg or load_config()
         jf = cfg.get("job_folder", {})
         self.name = name
-        self.dir = os.path.join(ROOT, jf.get("root", "job-content"), name)
+        import profile_paths
+        # Personal paths in the config are relative to the PROFILE, not the engine.
+        self.dir = profile_paths.profile_path(jf.get("root", "job-content"), name)
         self.resume_tex = os.path.join(self.dir, jf["resume_tex"])
         self.resume_pdf = os.path.join(self.dir, jf["resume_pdf"])
         self.cover_tex = os.path.join(self.dir, jf["cover_tex"])
@@ -173,7 +178,9 @@ def is_done(rec):
 
 def all_jobs(cfg=None):
     cfg = cfg or load_config()
-    root = os.path.join(ROOT, cfg.get("job_folder", {}).get("root", "job-content"))
+    import profile_paths
+    root = profile_paths.profile_path(
+        cfg.get("job_folder", {}).get("root", "job-content"))
     if not os.path.isdir(root):
         return []
     return [Job(n, cfg) for n in sorted(os.listdir(root))

@@ -40,6 +40,7 @@ import urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import profile_paths
 
 CONFIRMED = ("confirmed", "hunter verified")
 NOTE_CAP = 300
@@ -278,7 +279,7 @@ def with_evidence(head, closing, hook, cap, closing_without_evidence=None):
 
 def _mention_cap():
     import tomllib
-    with open(os.path.join(ROOT, "writing-rules.toml"), "rb") as f:
+    with open(profile_paths.config_path(), "rb") as f:
         return tomllib.load(f).get("outreach", {}).get("max_mention_chars", 40)
 
 

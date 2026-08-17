@@ -32,6 +32,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import profile_paths
 
 # The order groups appear in when the line is grouped, and the label for each.
 GROUP_ORDER = [
@@ -44,13 +45,14 @@ GROUP_ORDER = [
 
 def load_portfolio():
     import yaml
-    with open(os.path.join(ROOT, "content", "portfolio.yaml"), encoding="utf-8") as f:
+    with open(profile_paths.profile_path("content", "portfolio.yaml"),
+              encoding="utf-8") as f:
         return yaml.safe_load(f)
 
 
 def load_config():
     import tomllib
-    with open(os.path.join(ROOT, "writing-rules.toml"), "rb") as f:
+    with open(profile_paths.config_path(), "rb") as f:
         return tomllib.load(f)
 
 
@@ -137,10 +139,10 @@ def fit_by_render(ordered, hit, keep_ids, grouped=False, max_pages=1):
     renders instead of twenty.
     """
     import cut_resume
-    lines = open(os.path.join(ROOT, "templates", "master-resume.tex"),
+    lines = open(profile_paths.profile_path("templates", "master-resume.tex"),
                  encoding="utf-8").read().splitlines()
     base = cut_resume.cut(lines, set(keep_ids))
-    work = os.path.join(ROOT, ".fit-work")
+    work = profile_paths.profile_path(".fit-work", required=False)
 
     def fits(count):
         emitted, _trace = emit(ordered, hit, count, grouped)
@@ -180,11 +182,11 @@ def plan(bank, jd_text, ranked, cfg, prefer=None, grouped=False, max_pages=1):
     fills whatever the entries left.
     """
     import cut_resume
-    lines = open(os.path.join(ROOT, "templates", "master-resume.tex"),
+    lines = open(profile_paths.profile_path("templates", "master-resume.tex"),
                  encoding="utf-8").read().splitlines()
     blocks, sections = cut_resume.parse(lines)
     ordered, hit, _blocked = ordered_candidates(bank, jd_text, prefer=prefer)
-    work = os.path.join(ROOT, ".fit-work")
+    work = profile_paths.profile_path(".fit-work", required=False)
 
     floor_line = render_line(emit(ordered, hit, len(hit), grouped)[0], grouped)
 

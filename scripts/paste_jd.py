@@ -21,13 +21,14 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import profile_paths
 
 
 def pending():
     """Every row a cohort run could not fetch, with its URL. -> [(cohort, row)]"""
     import glob
     out = []
-    for path in sorted(glob.glob(os.path.join(ROOT, "job-content",
+    for path in sorted(glob.glob(profile_paths.profile_path("job-content",
                                               "_cohort-*d-fetch.json"))):
         cohort = os.path.basename(path).split("-")[1]
         for row in json.load(open(path, encoding="utf-8")):
