@@ -395,7 +395,7 @@ def main():
             return 0
         print(f"{len(rows)} follow-up(s) due:")
         for job, r, due in rows:
-            targets = ", ".join(t.get("name", t.get("email", "?"))
+            targets = ", ".join(t.get("who") or t.get("name") or t.get("email") or "?"
                                 for t in r.get("outreach", {}).get("targets", []))
             print(f"  {job.name}")
             print(f"      sent {r['sent_at']}, due {due}, targets: {targets or 'none'}")
