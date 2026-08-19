@@ -1,5 +1,5 @@
 # Hand run entry point. Same checker as the /apply gate and the pre-commit hook.
-.PHONY: setup doctor lock-master lint controls paths characterize manifest due queue \
+.PHONY: setup onboard doctor lock-master lint controls paths characterize manifest due queue \
         queue-control cap-control outreach-control gate
 
 PY := .venv/bin/python
@@ -11,6 +11,10 @@ JOB ?=
 
 setup:                ## first run: check the toolchain, create profile/, say what to fill in
 	$(PY) scripts/setup.py
+
+onboard:              ## build a profile from your own resume: make onboard RESUME=cv.pdf
+	$(PY) scripts/onboard.py $(if $(RESUME),--resume "$(RESUME)") \
+	  $(if $(REDO),--redo $(REDO)) $(if $(ANSWERS),--answers "$(ANSWERS)")
 
 doctor:                ## what is configured and what is not; SUITES=1 also runs the checks
 	$(PY) scripts/doctor.py

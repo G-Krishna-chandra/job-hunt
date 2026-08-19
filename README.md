@@ -32,25 +32,37 @@ Needs Python 3.11+ and a TeX distribution providing `pdflatex`.
 ```
 git clone <this repo> && cd job-hunt
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-make setup      # checks the toolchain, creates profile/, prints what to fill in
-make doctor     # what is configured and what is not
+make onboard RESUME=path/to/your-resume.pdf
 ```
 
-`make setup` is idempotent and never overwrites. Run it twice and the second run
-tells you what is still outstanding.
+`make onboard` builds the profile from the resume you already have. It is the
+supported path in; everything below it is what it does, in case you would rather do
+a step by hand.
 
-Then fill in, in this order:
+Seven steps, each re-runnable on its own with `make onboard REDO=<step>`:
 
-1. `profile/profile.toml`: your name, school, graduation, work authorisation.
-2. `profile/templates/master-resume.tex`: your resume at final wording, every entry
-   you might ever use, each delimited by `%% ENTRY: <id>` / `%% END ENTRY: <id>`.
-   Two pages here is normal; one page is the ceiling for a tailored *cut*.
-3. `profile/content/portfolio.yaml`: the same entries as tagged content. Ids MUST
-   match the `%% ENTRY` markers.
-4. `profile/writing-rules.toml`: your rules. Edit freely.
-5. `profile/.env`: optional API keys.
+| step | what it produces |
+|---|---|
+| `identity` | `profile.toml`: name, contact, school, graduation, work authorisation |
+| `master` | `templates/master-resume.tex` with `%% ENTRY` markers, from your resume |
+| `portfolio` | `content/portfolio.yaml`: tags, signal, and per-skill `used_in` |
+| `rules` | `writing-rules.toml`, defaults shown and yours to change |
+| `renderer` | your TeX version pinned, and characterised on YOUR engine |
+| `floor` | `target_fill`, measured by rendering every subset of YOUR entries |
+| `demo` | one tailored resume from a sample posting, run through the gate |
 
-Then `make lock-master`, which records the master a cut must come from.
+It asks rather than guesses wherever extraction cannot be certain, and any question
+that fell back to a default is listed at the end so you can check it.
+
+Two things it will tell you and that are worth reading twice. Your master resume is
+**two pages by design**: one page is the ceiling for a tailored *cut*, not for the
+master. And you **never edit an entry's wording to make a cut fit**: tailoring
+deletes whole entries and nothing else, because otherwise the words a recruiter
+reads are not the words you approved.
+
+`make setup` still exists and copies `profile.example/` if you would rather start
+from a worked dummy and fill it in yourself. `make doctor` reports what is
+configured either way.
 
 ## Where your data lives
 

@@ -31,7 +31,10 @@ import unicodedata
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 FIX = os.path.join(HERE, "fixtures", "tex")
-MASTER = os.path.join(ROOT, "templates", "master-resume.tex")
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import profile_paths  # noqa: E402
+
+MASTER = profile_paths.profile_path("templates", "master-resume.tex", required=False)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 TAG_RE = re.compile(r"(R\d\d)\s*(.*)$")
@@ -181,7 +184,7 @@ def compare_document(path):
 
 def banned_codepoints():
     import tomllib
-    with open(os.path.join(ROOT, "writing-rules.toml"), "rb") as f:
+    with open(profile_paths.config_path(), "rb") as f:
         cfg = tomllib.load(f)
     return {chr(int(cp, 16)) for cp in cfg.get("codepoints", {}).get("banned", [])}
 
