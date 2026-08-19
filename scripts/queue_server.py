@@ -702,7 +702,7 @@ text-transform:uppercase;letter-spacing:.04em}
 td{border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top}
 tr.pending td{background:color-mix(in srgb,var(--warn) 7%,transparent)}
 /* Opened and not resolved. The row is louder than a pending one because it is
-   a loop the user opened himself and only he can close. */
+   a loop the user opened themselves and only they can close. */
 tr.opened td{background:color-mix(in srgb,var(--warn) 16%,transparent)}
 tr.opened td:first-child{border-left:3px solid var(--warn)}
 .openedtag{color:var(--warn);font-size:11px;white-space:nowrap}
@@ -1003,7 +1003,7 @@ def main():
 
     threading.Thread(target=worker, daemon=True).start()
     # 127.0.0.1, never 0.0.0.0. Binding the wildcard would put a control surface for
-    # the user's applications on every interface of whatever network he is on.
+    # the user's applications on every interface of whatever network they are on.
     srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     print(f"queue on http://127.0.0.1:{args.port}  (127.0.0.1 only; ctrl-c to stop)")
     try:

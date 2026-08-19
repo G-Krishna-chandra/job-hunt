@@ -34,8 +34,13 @@ OUTREACH = "outreach/_gate_control.md"
 JOB = "NVIDIA - Software Engineering Intern, Dynamo"
 # Profile-relative: the artifacts a gate looks at live in the profile now, and the
 # gate resolves --resume-tex against it.
-TEX = os.path.join(PROFILE_REL, "job-content", JOB,
-                   "Your Full Name's Resume.tex")
+# The resume filename is per profile: [job_folder] resume_tex carries whoever this
+# installation is for. Hardcoding one person's name here made the control depend on
+# a file only that person's profile would ever contain.
+import tomllib as _toml  # noqa: E402
+with open(profile_paths.config_path(required=False), "rb") as _f:
+    _JF = _toml.load(_f).get("job_folder", {})
+TEX = os.path.join(PROFILE_REL, "job-content", JOB, _JF["resume_tex"])
 EN_DASH, EM_DASH = "\u2013", "\u2014"
 # Assembled so this file carries no live pragma of its own.
 PRAGMA = "writing-" + "lint:"
@@ -99,7 +104,7 @@ def build_baseline():
             "I built an LLM inference compiler in C++17 and benchmarked it end to end.\n"
             "Would you be open to a short conversation about the internship?\n"
             "\n"
-            "the user\n"
+            "Your Name\n"
         )
 
 

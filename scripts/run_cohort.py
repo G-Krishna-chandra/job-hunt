@@ -98,7 +98,7 @@ ADVANCED_DEGREE = re.compile(
 
 
 # Work authorisation is a fact about WHERE, and nothing in this loop was reading it.
-# the user is an F-1 student in the United States: CPT and OPT authorise work IN THE
+# A student on an F-1 visa is authorised by CPT and OPT to work IN THE
 # US and nowhere else, so a Montreal or London requisition needs a Canadian or UK
 # permit an employer would have to sponsor, which is a different conversation from
 # the one every draft in this repo is having. Eleven gated postings were outside the

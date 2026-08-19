@@ -186,7 +186,7 @@ def company_slug(company):
     Deriving it from the name is right for most employers and actively wrong for the
     ambiguous ones, which are exactly the ones a fallback search is needed for. "Rho"
     derives to /company/rho, which is a different organisation; this employer is
-    /company/rhobusiness. Sending the user to a competitor's people page when his
+    /company/rhobusiness. Sending the user to a competitor's people page when their
     first contact does not answer is worse than sending him nowhere.
     """
     import application

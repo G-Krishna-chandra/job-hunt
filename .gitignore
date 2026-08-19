@@ -5,7 +5,7 @@
 #
 # content/contacts.yaml is the sharpest case. It holds real people's names,
 # corporate addresses and profile URLs, gathered from public sources but never
-# volunteered to the user, let alone to anyone he shares this with. It stays local,
+# volunteered to the user, let alone to anyone they share this with. It stays local,
 # it is never committed, and it has no counterpart in profile.example/.
 #
 # profile.example/ IS committed: it is the structure and a filled-in dummy, and it

@@ -9,7 +9,7 @@ Hi Clear,
 
 I applied this week. I can send a copy of my resume straight over.
 
-the user
+Your Name
 ```
 
 ## Email to Vague Person <c@d.com>
@@ -21,8 +21,10 @@ Hi Vague,
 
 I applied this week. If a copy in your inbox is easier than the portal, say so.
 
-the user
+Your Name
 ```
+
+
 
 
 

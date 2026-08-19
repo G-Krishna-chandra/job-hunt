@@ -322,7 +322,7 @@ def main():
     # apostrophe, parentheses, and an ampersand all appear in real company and role
     # names, and naive interpolation breaks on each of them silently.
     write("job_paths/name.txt",
-          "Acme Robotics & Co. - Software Engineer, Systems (Fall 2026), the user's Team\n")
+          "Acme Robotics & Co. - Software Engineer, Systems (Fall 2026), Example Team\n")
 
     # --- font-floor: mini repo with its own config naming two sites --------
     write("font_floor/writing-rules.toml", (

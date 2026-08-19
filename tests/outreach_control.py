@@ -370,7 +370,7 @@ def main():
            out["Acme - SWE"][0]["who"] == "Fully Named", out["Acme - SWE"][0]["who"])
 
     # A declared LinkedIn slug, and the derived one still deriving. The fallback
-    # search is what the user uses when his first contact does not answer, so an
+    # search is what the user falls back to when a first contact does not answer, so an
     # ambiguous name pointing at the wrong employer sends him to a competitor.
     url_rho, paste_rho = outreach.linkedin_links("Rho", "Quantitative Analyst Intern")
     report(results, "a declared company slug overrides the derived one",

@@ -11,7 +11,7 @@ reported clean.
 So this does not test quoting in the abstract. It runs the real cutter, the real
 renderer, the real linter, the real gate, and the pre-commit hook against:
 
-    Acme Robotics & Co. - Software Engineer, Systems (Fall 2026), the user's Team
+    Acme Robotics & Co. - Software Engineer, Systems (Fall 2026), Example Team
 
 and asserts each one produced or read the file it claimed to.
 
@@ -130,7 +130,7 @@ def main():
         # 6. the gate runs over the folder end to end
         record = application.new_record(
             company="Acme Robotics & Co.",
-            role="Software Engineer, Systems (Fall 2026), the user's Team")
+            role="Software Engineer, Systems (Fall 2026), Example Team")
         job.write_record(record)
         subprocess.run([PY, os.path.join(ROOT, "scripts", "apply_gate.py"),
                         "--snapshot"], capture_output=True, cwd=ROOT)

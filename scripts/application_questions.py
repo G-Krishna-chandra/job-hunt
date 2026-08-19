@@ -195,7 +195,7 @@ def draft(label, portfolio, record):
     return None, None
 
 
-UNANSWERED = ("CONFIRM: needs a decision the user has not made. Draft it with him "
+UNANSWERED = ("CONFIRM: needs a decision the user has not made. Draft it with them "
               "rather than inventing one.")
 
 

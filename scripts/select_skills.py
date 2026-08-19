@@ -91,7 +91,7 @@ def ordered_candidates(bank, jd_text, prefer=None):
     # than guessed from a weight baked into the bank.
     # Among the remainder, a shipped thing outranks a benchmarked one. LangChain and
     # LlamaIndex displaced Docker and Redis on a posting whose JD names none of the
-    # four, which put two things the user evaluated ahead of two things he shipped.
+    # four, which put two things the user evaluated ahead of two things they shipped.
     # This never reorders a JD keyword: a posting that names an evaluated skill still
     # gets it first, because the reader asked for it.
     evidence_rank = {"production": 0, "evaluated": 1}
