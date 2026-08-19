@@ -65,6 +65,7 @@ make paths               the loop against a job name built to break quoting
 make queue-control       the server writes, refuses, and never sends
 make cap-control         the per-employer application cap
 make outreach-control    one message per person, no placeholders
+make onboard-control     onboarding refuses before it invents, then builds a profile
 .venv/bin/python tests/gate_control.py     every gate refusal fires
 ```
 

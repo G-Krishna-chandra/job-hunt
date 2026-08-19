@@ -1,6 +1,6 @@
 # Hand run entry point. Same checker as the /apply gate and the pre-commit hook.
 .PHONY: setup onboard doctor lock-master lint controls paths characterize manifest due queue \
-        queue-control cap-control outreach-control gate
+        queue-control cap-control outreach-control onboard-control gate
 
 PY := .venv/bin/python
 # One path per invocation, quoted here rather than at the call site, because every
@@ -43,6 +43,9 @@ cap-control:          ## prove the per company application cap refuses and passe
 
 outreach-control:     ## prove one message per folder, no placeholders, recruiter split
 	$(PY) tests/outreach_control.py
+
+onboard-control:      ## prove make onboard refuses before it invents, then builds a profile
+	$(PY) tests/onboard_control.py
 
 characterize:         ## re-measure what pdflatex does to text
 	$(PY) tests/characterize_tex.py

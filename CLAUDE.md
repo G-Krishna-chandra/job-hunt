@@ -20,8 +20,10 @@ Two things that file settles, and they are settled nowhere else:
 `[positioning] wedge` is the pitch in their own words. Lead with the evidence it
 names; a generic version of it is worse than none.
 
-If `profile/` does not exist, stop and say so: `make setup` creates it. Do not invent
-a person to work for.
+If `profile/` does not exist, stop and say so: `make setup` creates the directory,
+and `make onboard RESUME=<file>` builds the whole profile from their existing
+resume, master markers, skills provenance and fill floor included. Do not invent a
+person to work for.
 
 ## Read this before you start
 `docs/SESSION-BRIEF.md` carries the decisions already made and the reasoning behind
@@ -351,6 +353,6 @@ be tested without submitting real applications. Do not build it.
 - Address budget: scripts/hunter.py --account   (key in .env, gitignored; spend is
   logged to profile/content/hunter-ledger.json)
 - Suites: make lint, make controls, make paths, make queue-control, make cap-control,
-  make outreach-control, tests/gate_control.py
+  make outreach-control, make onboard-control, tests/gate_control.py
 - Rules: writing-rules.toml (canonical), WRITING-RULES.md (generated, never edit)
 - Outreach patterns: outreach/playbook.md
