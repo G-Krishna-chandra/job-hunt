@@ -175,7 +175,7 @@ purely because nothing could compile. They are now reachable:
    reason each, the page count, and the fill.
 5. Reframe one bullet in that cut so the feature is exercised on real copy. Lead with the
    fact the posting cares about. Print the word level diff against the master.
-6. Take `Leveraged` to `Combined` in the `homeability` entry. <!-- writing-lint: allow=banned-word reason="names the banned word in order to ask for its removal; the removal itself landed in 323e8be" -->
+6. Take `Leveraged` to `Combined` in the `homeability` entry. <!-- writing-lint: allow=banned-word reason="names the banned word in order to ask for its removal; the removal landed in a later commit, cited by description rather than by hash because the history was rewritten to purge personal data and every hash from before that rewrite is dangling" -->
 7. Close out `tex-markup-shorthand` and `tex-pdf-unchecked` per the section above.
 8. Retire the Typst resume path properly now that the `.tex` path renders. Do not leave
    two live renderers.
