@@ -95,7 +95,7 @@ dated = "2026-08-10"
 reason = "Renderer emitted, as U+2018."
 
 # ---------------------------------------------------------------------------
-# Words. Moved here from content/rite-internship.yaml, which now points at this file.
+# Words. Moved here from a per-role content file, which now points at this file.
 # ---------------------------------------------------------------------------
 [words]
 banned = ["robust", "leverage", "seamless", "comprehensive"]  # writing-lint: allow=banned-word reason="this line declares the ban"
@@ -489,7 +489,6 @@ cover_letter_extra_source = "job-description.md"
 vocabulary_sources = [
   "templates/master-resume.tex",
   "content/portfolio.yaml",
-  "content/rite-internship.yaml",
 ]
 
 # ---------------------------------------------------------------------------

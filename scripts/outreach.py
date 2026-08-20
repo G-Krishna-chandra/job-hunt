@@ -200,9 +200,10 @@ def company_slug(company):
 def first_name(person):
     """What to open with.
 
-    The first token is not always the given name: a three token name is addressed as Jing
-    Wen. A profile that needs a different salutation declares one, because guessing
-    name order from a string is how a first contact opens with the wrong name.
+    The first token is not always the given name: in many naming orders the family
+    name comes first and the person is addressed by the tokens after it. A profile
+    that needs a different salutation declares one, because guessing name order
+    from a string is how a first contact opens with the wrong name.
     """
     said = person.get("salutation")
     if said:
