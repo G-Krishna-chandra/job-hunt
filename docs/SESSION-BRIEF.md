@@ -164,6 +164,12 @@ diverge, the repo wins.
   never inferred, because pinning decides what a cut may delete. `used_in` provenance
   is asked per skill, "nowhere" removes the skill, and the fill floor is measured by
   rendering the person's own subsets rather than copied from anyone else's template.
+- The engine's scope is software and adjacent technical roles, and it says so: at
+  the top of `make onboard`, before any question, and in the README. A tag outside
+  systems, ai_ml, fullstack, infra refuses and names the set rather than quietly
+  becoming fullstack; an unanswered tag question refuses rather than defaulting; a
+  recorded choice() answer gets the same validation the interactive prompt applies.
+  Ruled 2026-08-20. A per-profile tag set and feed list stay unbuilt for now.
 
 ## Current state, 2026-08-20
 
@@ -187,14 +193,6 @@ eligibility, 20 applied, 27 generated and gated but waiting on the person to sub
   and to decide what happens to client material sitting in a private repo on a
   personal account. Both are theirs. Do not act on either, and do not add a remote to
   this repo until the second is closed.
-- Open question, found 2026-08-20 and awaiting the user's ruling: the engine's scope
-  is software roles and nothing says so. The tag set is fixed at systems, ai_ml,
-  fullstack, infra; the portfolio step silently records "fullstack" for any tag
-  answer outside that set; both listing feeds in `scripts/sources.py` are tech
-  internship lists. A person onboarding for non-software roles gets a profile that
-  quietly matches nothing. The candidate fixes are a scope statement in the flow and
-  a refusal where the coercion now is; whether the tag set itself should be
-  per-profile is a product decision.
 
 ## What not to do
 

@@ -16,6 +16,12 @@ been seen at all:
        than defaulting a person's name
     2. a resume no entries can be read out of stops the master step, rather than
        proposing an empty master
+    3. a tag outside {systems, ai_ml, fullstack, infra} stops the portfolio step
+       and names the valid set, rather than quietly becoming fullstack
+    4. a tag question nobody answered stops the run, rather than defaulting
+    5. a recorded choice() answer outside the options stops the run the same way
+       the interactive prompt would reject it, because a validation that only
+       runs interactively does not run in the path that matters
 
 Then the scripted run, and the asserts are on the artifacts: the identity in
 profile.toml, paired entry markers in the master, provenance in the skills bank
@@ -130,6 +136,61 @@ def main():
                f"exit {proc.returncode}")
 
         # ------------------------------------------------------------------
+        # Refusal 3: a tag outside the engine's set. It must refuse and name the
+        # four valid tags, never quietly become fullstack. The portfolio step
+        # needs a master to read, so this runs against the example profile, whose
+        # master ensure_profile copies in.
+        # ------------------------------------------------------------------
+        example_master = os.path.join(ROOT, "profile.example", "templates",
+                                      "master-resume.tex")
+        ex_ids = re.findall(r"%%\s*ENTRY:\s*(\S+)",
+                            open(example_master, encoding="utf-8").read())
+        first = next(i for i in ex_ids if i != "technologies")
+        bad_tag = os.path.join(tmp, "answers-bad-tag.json")
+        json.dump({f"portfolio.tags.{first}": "mechanical"}, open(bad_tag, "w"))
+        proc = onboard(os.path.join(tmp, "p-refusal-3"),
+                       "--only", "portfolio", "--answers", bad_tag)
+        out = proc.stdout + proc.stderr
+        report(results, "refuses an unrecognised tag, names the set",
+               proc.returncode != 0 and "mechanical" in out
+               and all(t in out for t in ("systems", "ai_ml", "fullstack",
+                                          "infra"))
+               and f"portfolio.tags.{first}" in out,
+               f"exit {proc.returncode}, names mechanical and all four tags")
+
+        # ------------------------------------------------------------------
+        # Refusal 4: a tag question nobody answered. It used to default to
+        # fullstack; now it must stop and name the key.
+        # ------------------------------------------------------------------
+        no_tags = os.path.join(tmp, "answers-empty.json")
+        json.dump({}, open(no_tags, "w"))
+        proc = onboard(os.path.join(tmp, "p-refusal-4"),
+                       "--only", "portfolio", "--answers", no_tags)
+        out = proc.stdout + proc.stderr
+        report(results, "refuses an unanswered tag question",
+               proc.returncode != 0 and f"portfolio.tags.{first}" in out,
+               f"exit {proc.returncode}, names the key")
+
+        # ------------------------------------------------------------------
+        # Refusal 5: a recorded choice() answer outside the options. The answers
+        # file is the path that matters, so it gets the same validation the
+        # interactive prompt applies.
+        # ------------------------------------------------------------------
+        answers = json.load(open(ANSWERS))
+        answers["master.section.widgetcorp"] = "Marketing"
+        bad_choice = os.path.join(tmp, "answers-bad-choice.json")
+        json.dump(answers, open(bad_choice, "w"))
+        proc = onboard(os.path.join(tmp, "p-refusal-5"),
+                       "--only", "master", "--answers", bad_choice,
+                       "--resume", SAMPLE_RESUME)
+        out = proc.stdout + proc.stderr
+        report(results, "refuses a recorded invalid choice",
+               proc.returncode != 0 and "Marketing" in out
+               and "master.section.widgetcorp" in out
+               and "Experience, Projects" in out,
+               f"exit {proc.returncode}, names the answer and the options")
+
+        # ------------------------------------------------------------------
         # The scripted run: all seven steps against recorded answers.
         # ------------------------------------------------------------------
         profile = os.path.join(tmp, "p-main")
@@ -140,6 +201,13 @@ def main():
             print()
             for l in tail:
                 print(f"    {l}")
+
+        # 0. the run states its scope before asking anything
+        head = proc.stdout.split("1/7")[0]
+        report(results, "the run states its scope up front",
+               "SCOPE" in head and "software" in head
+               and "listing feeds" in head,
+               "software and adjacent technical roles, before step 1")
 
         def read(*parts):
             p = os.path.join(profile, *parts)

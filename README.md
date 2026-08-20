@@ -11,6 +11,13 @@ It stops at the point of submission. Deliberately.
 
 Read this before deciding whether it is the tool you want.
 
+- **It is built for software and adjacent technical roles, and only those.** The
+  tag vocabulary it classifies and selects by (systems, ai_ml, fullstack, infra)
+  and both listing feeds it sources from are software internship lists. If you are
+  applying for design, mechanical, bio, finance-not-quant-dev, or anything else,
+  the loop itself will run, but the sourcing will surface nothing you want and the
+  tags will mean nothing on your content. The onboarding says this before it asks
+  you anything, and it refuses a tag outside that set rather than guessing.
 - **It does not submit applications.** There is no candidate-side apply API to build
   against. Greenhouse's job board READ endpoints are public, which is what the
   fetcher uses; its apply endpoint authenticates with the employer's own key, and

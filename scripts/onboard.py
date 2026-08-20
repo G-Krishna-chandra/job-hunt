@@ -24,6 +24,10 @@ Re-run any step with --redo <step>. Nothing is overwritten without being asked.
 NON-INTERACTIVE: --answers file.json replays recorded answers, which is how the
 flow is tested from a clean clone. A question with no recorded answer uses its
 default and is reported at the end, so a test run cannot silently accept a guess.
+The tag questions take no default at all: they refuse instead.
+
+SCOPE: built for software and adjacent technical roles. The tag set and both
+listing feeds assume that, and the run says so before asking anything.
 """
 import argparse
 import json
@@ -104,24 +108,39 @@ class Asker:
         default = default if default is not None else options[0]
         got = self._lookup(key)
         if got is not None:
-            return str(got)
+            # A recorded answer passes the SAME validation the prompt applies. A
+            # check that only runs interactively does not run in the path that
+            # matters, which is the scripted one.
+            got = str(got).strip()
+            for o in options:
+                if got.lower() == o.lower():
+                    return o
+            raise SystemExit(
+                f"onboard: {got!r} is not an option for {key}.\n"
+                f"  {prompt}\n"
+                f"  The options are: {', '.join(options)}.\n"
+                f"  Fix it in the answers file and run again.")
         self.asked += 1
         if not sys.stdin.isatty():
             self.defaulted.append((key, prompt, default))
             return default
-        print(f"  {prompt}")
-        for i, o in enumerate(options, 1):
-            print(f"     {i}) {o}")
-        try:
-            raw = input(f"  choose [{options.index(default) + 1}]: ").strip()
-        except EOFError:
-            self.defaulted.append((key, prompt, default))
-            return default
-        if not raw:
-            return default
-        if raw.isdigit() and 1 <= int(raw) <= len(options):
-            return options[int(raw) - 1]
-        return raw
+        while True:
+            print(f"  {prompt}")
+            for i, o in enumerate(options, 1):
+                print(f"     {i}) {o}")
+            try:
+                raw = input(f"  choose [{options.index(default) + 1}]: ").strip()
+            except EOFError:
+                self.defaulted.append((key, prompt, default))
+                return default
+            if not raw:
+                return default
+            if raw.isdigit() and 1 <= int(raw) <= len(options):
+                return options[int(raw) - 1]
+            for o in options:
+                if raw.lower() == o.lower():
+                    return o
+            print(f"  {raw!r} is not one of the options.")
 
 
 def say(msg=""):
@@ -501,14 +520,35 @@ def step_portfolio(ask, st, args):
     titles = dict(re.findall(r"%%\s*ENTRY:\s*(\S+)\n(?:.*\n)*?.*?\\textbf\{([^}]*)\}",
                              text))
 
+    def tags_for(eid):
+        # An unrecognised tag REFUSES rather than quietly becoming fullstack, and
+        # an unanswered question refuses rather than defaulting. Both used to
+        # coerce, which is how a non-software portfolio got tagged as one without
+        # anybody saying so.
+        while True:
+            chosen = ask.text(f"portfolio.tags.{eid}",
+                              f"Tags for {eid}, comma separated from {'/'.join(TAGS)}",
+                              required=True)
+            picked = [t.strip() for t in chosen.split(",") if t.strip()]
+            bad = [t for t in picked if t not in TAGS]
+            if picked and not bad:
+                return picked
+            complaint = (f"{', '.join(bad) or chosen!r} is not a tag this engine "
+                         f"knows. The tags are: {', '.join(TAGS)}. They are "
+                         f"software categories on purpose; see the scope note at "
+                         f"the top of this run.")
+            if ask.recorded.get(f"portfolio.tags.{eid}") is not None \
+                    or not sys.stdin.isatty():
+                raise SystemExit(
+                    f"onboard: {complaint}\n"
+                    f"  Fix portfolio.tags.{eid} in the answers file and run again.")
+            say(f"  {complaint}")
+
     experience, projects = [], []
     for eid in ids:
         title = titles.get(eid, eid)
         say(f"  --- {eid}: {title[:56]}")
-        chosen = ask.text(f"portfolio.tags.{eid}",
-                          f"Tags for {eid}, comma separated from {'/'.join(TAGS)}",
-                          "fullstack")
-        tags = [t.strip() for t in chosen.split(",") if t.strip() in TAGS] or ["fullstack"]
+        tags = tags_for(eid)
         signal = ask.text(f"portfolio.signal.{eid}",
                           "Signal 1 to 5: how strongly does this argue for you?", "3")
         try:
@@ -1014,6 +1054,13 @@ def main():
     say()
     say("Nothing here sends anything, and nothing is overwritten without a question.")
     say("Every step can be re-run on its own with --redo <step>.")
+    say()
+    say("SCOPE, before you spend an hour here. This engine is built for software")
+    say("and adjacent technical roles. The tags it selects by (systems, ai_ml,")
+    say("fullstack, infra) and both listing feeds it sources from assume that. If")
+    say("you are not applying to software roles, every step below will still run")
+    say("and the loop it builds will work, but the sourcing will match nothing")
+    say("you want.")
 
     ensure_profile()
     st = load_state()
