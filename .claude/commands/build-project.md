@@ -24,7 +24,7 @@ Then:
 5. On go: build it in a NEW standalone repo (ask where, or default to `../<name>`).
    Implement the core, write real tests, write an honest README with the why + the
    result. Real incremental commits only; never fake or backdate history.
-6. Graduate it into content/portfolio.yaml with correct tags, signal, stack, link,
+6. Graduate it into profile/content/portfolio.yaml with correct tags, signal, stack, link,
    and per-category bullets (real metrics only). If this was triggered by a specific
    job, re-select and rebuild that resume so the new project is used.
 
