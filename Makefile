@@ -1,6 +1,7 @@
 # Hand run entry point. Same checker as the /apply gate and the pre-commit hook.
 .PHONY: setup onboard doctor lock-master lint controls paths characterize manifest due queue \
-        queue-control cap-control outreach-control onboard-control gate
+        queue-control cap-control outreach-control onboard-control purge-control \
+        purge-check gate
 
 PY := .venv/bin/python
 # One path per invocation, quoted here rather than at the call site, because every
@@ -46,6 +47,12 @@ outreach-control:     ## prove one message per folder, no placeholders, recruite
 
 onboard-control:      ## prove make onboard refuses before it invents, then builds a profile
 	$(PY) tests/onboard_control.py
+
+purge-control:        ## prove a wrapped name is caught where a literal grep misses it
+	$(PY) tests/purge_control.py
+
+purge-check:          ## sweep this repo, or REPO=/path/to/clone, for anyone the profile knows
+	$(PY) scripts/purge_check.py $(if $(REPO),--repo "$(REPO)")
 
 characterize:         ## re-measure what pdflatex does to text
 	$(PY) tests/characterize_tex.py

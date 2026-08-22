@@ -164,6 +164,16 @@ diverge, the repo wins.
   never inferred, because pinning decides what a cut may delete. `used_in` provenance
   is asked per skill, "nowhere" removes the skill, and the fill floor is measured by
   rendering the person's own subsets rather than copied from anyone else's template.
+- A purge is not verified by a literal search. Source and prose wrap, and a
+  wrapped term is invisible to one: an address split as `name@` / `# domain.tld`
+  across two comment lines survived a purge that had declared zero and reached a
+  published clone. `scripts/purge_check.py` searches each term as written, joined
+  with nothing, and joined with one space, across the tree, every history blob and
+  every commit message, and reports a normalised-only hit as HIDDEN.
+  `make purge-control` proves the literal search misses what the normalised one
+  catches. Terms come from the live profile rather than a checked-in list, and are
+  matched on word boundaries so a name inside a longer word is not a finding.
+  Ruled 2026-08-22.
 - The engine's scope is software and adjacent technical roles, and it says so: at
   the top of `make onboard`, before any question, and in the README. A tag outside
   systems, ai_ml, fullstack, infra refuses and names the set rather than quietly

@@ -353,6 +353,9 @@ be tested without submitting real applications. Do not build it.
 - Address budget: scripts/hunter.py --account   (key in .env, gitignored; spend is
   logged to profile/content/hunter-ledger.json)
 - Suites: make lint, make controls, make paths, make queue-control, make cap-control,
-  make outreach-control, make onboard-control, tests/gate_control.py
+  make outreach-control, make onboard-control, make purge-control, tests/gate_control.py
+- Before publishing anywhere: make purge-check, and REPO=/path/to/clone against a
+  fresh clone of what was actually published. A literal grep is not a purge check;
+  a wrapped line hides the term from it and that has already happened once.
 - Rules: writing-rules.toml (canonical), WRITING-RULES.md (generated, never edit)
 - Outreach patterns: outreach/playbook.md

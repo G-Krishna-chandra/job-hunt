@@ -1,0 +1,8 @@
+# Terms for tests/purge_control.py. All invented: no real person is named in a
+# fixture, which is the point of the check they exercise.
+nobody@example.invalid
+Ada Placeholder
+# A two token name that is also ordinary English. It stands for a real class of
+# false positive: a contact's name matched inside a longer word. clean.py holds
+# the phrase that embeds it and must stay silent.
+Art Of
