@@ -329,6 +329,8 @@ be tested without submitting real applications. Do not build it.
 ## Quick reference
 - Decisions already made: docs/SESSION-BRIEF.md   (read before relitigating one)
 - Read a JD: scripts/fetch_jd.py <url>     (Greenhouse/Lever/Ashby/Workday + fallbacks)
+- Is it even the right kind of work: scripts/fit_check.py --job "<folder>"
+  (reads the POSTING, never the feed's label; off-target stops before a cut)
 - Master content: profile/content/portfolio.yaml   (selection library and skills bank, not a
   resume source; keep it current as projects evolve)
 - Resume source: profile/templates/master-resume.tex   (cut with scripts/cut_resume.py --fit)
@@ -353,7 +355,8 @@ be tested without submitting real applications. Do not build it.
 - Address budget: scripts/hunter.py --account   (key in .env, gitignored; spend is
   logged to profile/content/hunter-ledger.json)
 - Suites: make lint, make controls, make paths, make queue-control, make cap-control,
-  make outreach-control, make onboard-control, make purge-control, tests/gate_control.py
+  make outreach-control, make onboard-control, make purge-control, make fit-control,
+  tests/gate_control.py
 - Before publishing anywhere: make purge-check, and REPO=/path/to/clone against a
   fresh clone of what was actually published. A literal grep is not a purge check;
   a wrapped line hides the term from it and that has already happened once.

@@ -27,6 +27,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import profile_paths                                            # noqa: E402
 PY = sys.executable
 
 # Boards fetch_jd can read. Everything else needs a human to paste the text, and
@@ -71,10 +72,16 @@ def main():
     ap.add_argument("--fetchable", action="store_true",
                     help="only rows on a board fetch_jd can read")
     ap.add_argument("--limit", type=int)
-    ap.add_argument("--out", default="job-content/_sources-run.json")
+    # Resolved under the PROFILE, not the repo root. job-content moved when the
+    # engine and the profile were split, so the old default pointed at a
+    # directory that does not exist and the run died after doing all the work.
+    ap.add_argument("--out", default=None,
+                    help="where to write the run summary; default is the "
+                         "profile's job-content/_sources-run.json")
     args = ap.parse_args()
 
     import application
+    import fit_check
     import run_cohort
 
     rows = json.load(open(args.rows, encoding="utf-8"))
@@ -91,7 +98,7 @@ def main():
                         "url": row["url"], "state": state, "detail": detail})
         print(f"  {state:<14} {row['company_name'][:20]:<21} "
               f"{row['title'][:44]}", flush=True)
-        if state in ("failed", "gate refused"):
+        if state in ("failed", "gate refused", "off-target"):
             print(f"      {detail[:150]}", flush=True)
 
     for row in rows:
@@ -116,11 +123,28 @@ def main():
             record(row, "ineligible", drop)
             continue
 
+        # READ THE POSTING, not the feed's label for it. The label is a scraper's
+        # guess from a title, and taking it as the classification is how a
+        # reservoir engineering role at an oil company arrived tagged AI/ML/Data
+        # and had a software resume tailored to it. Seven folders were deleted by
+        # hand for this. An off-target posting stops here: no cut, no render, no
+        # folder offered as ready. Both readings are recorded, because the
+        # interesting number is how often they disagree.
+        fit = fit_check.classify(text, row.get("category"))
+        if fit["verdict"] == "off-target":
+            record(row, "off-target",
+                   f"{fit['reason']}; the feed called it "
+                   f"{(row.get('category') or 'nothing')!r}")
+            continue
+
         job.ensure()
         with open(job.jd, "w", encoding="utf-8") as f:
             f.write(text)
         rec = application.new_record(company=row["company_name"],
                                      role=row["title"], source_url=row["url"])
+        rec["fit_read"] = {k: fit[k] for k in
+                           ("verdict", "reason", "tech_groups", "domain_weight",
+                            "words", "feed_label")}
         rec["listing"] = {"category": row.get("category"),
                           "source": row.get("source"),
                           "also_seen_in": row.get("also_seen_in"),
@@ -156,10 +180,12 @@ def main():
     print("\n" + "=" * 60)
     for state, n in Counter(r["state"] for r in results).most_common():
         print(f"  {state:<14} {n}")
-    out = os.path.join(ROOT, args.out)
+    out = (os.path.join(ROOT, args.out) if args.out
+           else profile_paths.profile_path("job-content", "_sources-run.json",
+                                           required=False))
     with open(out, "w", encoding="utf-8") as f:
         json.dump(results, f, indent=2)
-    print(f"\nwrote {os.path.relpath(out, ROOT)}")
+    print(f"\nwrote {profile_paths.rel_to_engine(out)}")
     return 0
 
 

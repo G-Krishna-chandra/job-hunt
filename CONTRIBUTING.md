@@ -67,6 +67,7 @@ make cap-control         the per-employer application cap
 make outreach-control    one message per person, no placeholders
 make onboard-control     onboarding refuses before it invents, then builds a profile
 make purge-control       a wrapped name is caught where a literal grep misses it
+make fit-control         an off-target posting is refused before a resume is cut
 .venv/bin/python tests/gate_control.py     every gate refusal fires
 ```
 
