@@ -174,6 +174,21 @@ diverge, the repo wins.
   catches. Terms come from the live profile rather than a checked-in list, and are
   matched on word boundaries so a name inside a longer word is not a finding.
   Ruled 2026-08-22.
+- The role a posting is FOR is read from the posting, never taken from the listing
+  feed's label. The feed called a reservoir engineering post AI/ML/Data and seven
+  folders were tailored, gated and filed before anyone noticed. `scripts/fit_check.py`
+  reads the fetched text; off-target stops the row before the cut, and both readings
+  are recorded so disagreement is visible. The veto is domain dominance, not a
+  technical floor, and a posting under the fetcher's 250 word floor is reported
+  unclear rather than refused. Measured: six of the seven are caught, and three of
+  92 real postings are refused. Ruled 2026-08-26. No employer cap was added.
+- The queue has a FOCUS view: one job, its posting, rendered artifacts, question
+  sheet, people and their drafts, apply link and status ticks, with next and
+  previous walking the filtered list. Each job carries its own assistant thread,
+  shelled out to `claude -p` so it runs on the user's own login and inherits the
+  repo as context; the session id lives on the record, so the thread survives a
+  reload. It may read and edit that job's files and has no shell and no network
+  tool, which is what keeps "never sends" true of it. Ruled 2026-08-26.
 - The engine's scope is software and adjacent technical roles, and it says so: at
   the top of `make onboard`, before any question, and in the README. A tag outside
   systems, ai_ml, fullstack, infra refuses and names the set rather than quietly

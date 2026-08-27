@@ -272,6 +272,16 @@ and a paste box, and submitting runs paste_jd, generate and apply_gate as backgr
 steps the row polls. THE SERVER NEVER SENDS: it generates and stages, and the candidate
 sends by hand.
 
+`focus` on a row opens ONE job and everything for it: the posting, the rendered
+resume and letter inline, the question sheet, each assigned person with the draft
+written for them, the apply link, and the status ticks. Next and previous walk the
+FILTERED list, so a filter is a worklist rather than a table to keep returning to.
+Each focused job also carries its own assistant thread, shelled out to `claude -p`
+so it runs on the user's own login and inherits this file as context. The session
+id is stored on the record, so the thread survives a reload and a restart. It may
+read and edit that job's files; it has no shell and no network tool, which is what
+keeps "never sends" true of it as well as of the server.
+
 The page opens on OUTSTANDING rows: no JD, refused, generated but not applied,
 applied but not written to, a contact with a route and no send date, a recorded
 bounce, no verified address, or a follow-up due. "Generated" stopped meaning "to do"

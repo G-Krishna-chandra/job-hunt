@@ -282,6 +282,67 @@ def main():
         report(results, "no send path: no mail client, no outbound call",
                not banned, ", ".join(banned) or "none present")
 
+        # 12b. THE ASSISTANT CANNOT SEND EITHER, and that is enforced by the
+        #      tool list rather than asked for in a prompt. Without Bash it cannot
+        #      run a mailer, a curl, or one of this repo's own send scripts. The
+        #      grep above never sees this: the chat route spawns `claude`, which
+        #      is not a mail library, so the claim needs its own control.
+        import queue_server
+        tools = [t.strip() for t in queue_server.CHAT_TOOLS.split(",")]
+        risky = [t for t in tools if t in ("Bash", "BashOutput", "Task", "Agent",
+                                           "WebFetch", "WebSearch", "NotebookEdit")]
+        report(results, "the assistant has no shell and no network tool",
+               not risky, f"allowed: {', '.join(tools)}")
+        # The same predicate, against a tool list that DOES carry a shell. Without
+        # this the control passes whether or not it is capable of noticing.
+        doctored = [t for t in "Read,Bash,Edit".split(",")
+                    if t in ("Bash", "BashOutput", "Task", "Agent", "WebFetch",
+                             "WebSearch", "NotebookEdit")]
+        report(results, "and that check would notice a shell if one appeared",
+               doctored == ["Bash"], "the same predicate catches a doctored list")
+        report(results, "the assistant is invoked as the CLI, not an API",
+               "\"claude\", \"-p\"" in src.replace("'", '"')
+               and "api.anthropic.com" not in src,
+               "no key is held here and none can leak from here")
+
+        # 12c. The focus view serves one job whole: the posting, the rendered
+        #      artifacts, the question sheet, the people and their drafts.
+        folder = next((r["folder"] for r in data["rows"]
+                       if r["kind"] == "folder" and r.get("files")), None)
+        if folder:
+            code, blob = get(base, "/api/focus?folder="
+                             + urllib.parse.quote(folder))
+            d = json.loads(blob) if code == 200 else {}
+            report(results, "focus serves one job end to end", code == 200
+                   and "jd" in d and "contacts" in d and "chat" in d
+                   and isinstance(d.get("files"), dict),
+                   f"{folder[:34]}: {len(d.get('contacts') or [])} contact(s), "
+                   f"files {sorted((d.get('files') or {}))}")
+            report(results, "focus carries the thread, not just the messages",
+                   isinstance(d.get("chat"), dict) and "session_id" in d["chat"],
+                   "session_id travels with the job so a reload resumes it")
+        else:
+            report(results, "focus serves one job end to end", False,
+                   "no folder row with files to focus")
+        code, blob = get(base, "/api/focus?folder=no+such+folder+here")
+        report(results, "focus refuses a folder that does not exist", code == 404,
+               f"HTTP {code}")
+
+        # 12d. A question asked in the middle of a generation is refused, for the
+        #      reason a tick is: the run rewrites this folder from its own copy.
+        code, blob = post(base, "/api/chat", {"folder": folder or "x",
+                                              "message": ""})
+        report(results, "an empty question is refused", code == 400, f"HTTP {code}")
+        if folder:
+            queue_server.RUNNING_FOLDERS.add(folder)
+            try:
+                code, blob = post(base, "/api/chat",
+                                  {"folder": folder, "message": "hello"})
+            finally:
+                queue_server.RUNNING_FOLDERS.discard(folder)
+            report(results, "a question during a generation is refused",
+                   code == 409, f"HTTP {code}, the same rule a tick follows")
+
         # 13. pending rows carry the URL the paste flow needs
         pend = [r for r in data["rows"] if r["kind"] == "pending"]
         with_url = [r for r in pend if r.get("url")]

@@ -109,7 +109,7 @@ collaborator.
 make queue        # serves the work queue on 127.0.0.1:8765
 ```
 
-Three tabs, all views over `profile/job-content/*/application.json`, which is the
+Four tabs, all views over `profile/job-content/*/application.json`, which is the
 only store. Nothing is written to disk as a second copy, because a view on disk
 drifts the moment a record changes and read-only does not exempt it.
 
@@ -118,6 +118,13 @@ drifts the moment a record changes and read-only does not exempt it.
 - **send queue**: the daily LinkedIn batch and the email batch, best fit first,
   verified addresses only.
 - **tracker**: the whole table.
+- **focus**: one job, worked end to end. The posting, the rendered resume and
+  letter, the question sheet, the people and the drafts written for them, the apply
+  link and the status ticks, plus a chat scoped to that job for the questions a form
+  actually asks. Next and previous walk whatever the filters left, so fifty folders
+  are worked down in place. The chat runs `claude -p` on your own login, keeps a
+  thread per job on the record, can edit that job's files, and has no shell: it
+  cannot send, and neither can anything else here.
 
 A row with no JD shows a paste box; submitting runs fetch, generate and gate as
 background steps. `open` opens the employer's form in a tab and marks the row

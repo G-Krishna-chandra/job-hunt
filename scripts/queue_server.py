@@ -40,6 +40,7 @@ import json
 import mimetypes
 import os
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -71,6 +72,39 @@ JOBS = {}                      # id -> {step, state, error, folder, gate}
 JOBS_LOCK = threading.Lock()
 WORK = queue.Queue()
 RUNNING_FOLDERS = set()
+
+# The per-job assistant. Its own queue and its own worker, because a question
+# asked while a form is open must not wait behind a thirty second render, and a
+# render must not wait behind a question.
+CHAT = {}                      # id -> {state, reply, error, folder}
+CHAT_LOCK = threading.Lock()
+CHAT_WORK = queue.Queue()
+
+# Scope, stated to the assistant rather than enforced by a sandbox, and this file
+# says so instead of implying otherwise. What IS enforced is the tool list below:
+# without Bash it cannot run a mailer, a curl, or one of this repo's own scripts,
+# which is what keeps "it never sends" true of the assistant as well as the server.
+CHAT_TOOLS = "Read,Edit,Write,Grep,Glob"
+CHAT_SCOPE = """You are helping with ONE job application in this repo.
+
+  folder: {folder}
+  company: {company}
+  role: {role}
+  its files: {dir}
+
+Work on that application only. Read and edit the files in that folder and its
+application.json record when asked. Do not touch another application's folder, the
+master resume, or the content library: a tailored cut is made by deleting whole
+entries from the master, never by editing the master itself.
+
+You cannot send anything and must not try to. There is no mail path here and the
+send controls are the user's, by hand. Drafting, rewriting and judging are yours.
+
+The repo's writing rules apply to anything a recruiter will read: no em dashes or
+en dashes, no invented numbers, and a tailored file's vocabulary stays a subset of
+the master's. If a claim needs a figure that is not already recorded, say so rather
+than supplying one.
+"""
 
 
 # --------------------------------------------------------------------------
@@ -354,6 +388,173 @@ def rows():
 
 
 # --------------------------------------------------------------------------
+# one job, everything about it
+# --------------------------------------------------------------------------
+
+def _read_text(path, limit=400000):
+    if not path or not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return f.read()[:limit]
+
+
+def _messages_by_person(text, people):
+    """The block of outreach.md written for each assigned person.
+
+    The drafts are one markdown file with a section per person, because that is
+    what the user reads before sending. The focus view needs them the other way
+    round, beside the person they are addressed to, so the file is split rather
+    than a second copy of every message being written somewhere.
+    """
+    if not text:
+        return {}
+    out = {}
+    for block in re.split(r"(?m)^## ", text)[1:]:
+        head = block.splitlines()[0] if block.splitlines() else ""
+        for p in people:
+            who = (p.get("who") or "").strip()
+            if who and who in head:
+                out.setdefault(who, []).append("## " + block.rstrip())
+    return {k: "\n\n".join(v) for k, v in out.items()}
+
+
+def focus_payload(folder):
+    """Everything needed to work one application without leaving the page."""
+    import application
+    job = application.Job(folder)
+    rec = job.read_record()
+    if not rec:
+        raise ValueError(f"no record for {folder!r}")
+    people = (rec.get("outreach") or {}).get("assigned_contacts") or []
+    bodies = _messages_by_person(_read_text(job.outreach), people)
+    files = {k: os.path.relpath(v, ROOT) for k, v in
+             (("resume", job.resume_pdf), ("letter", job.cover_pdf))
+             if os.path.exists(v)}
+    chat = rec.get("assistant") or {}
+    return {
+        "folder": folder,
+        "company": rec.get("company", ""), "role": rec.get("role", ""),
+        "url": rec.get("source_url") or "",
+        "status": row_status(rec, job),
+        "running": folder in RUNNING_FOLDERS,
+        "jd": _read_text(job.jd),
+        "questions": _read_text(job.questions),
+        "outreach": _read_text(job.outreach),
+        "files": files,
+        "fit_read": rec.get("fit_read"),
+        "listing_category": (rec.get("listing") or {}).get("category"),
+        "gate": (rec.get("gate") or {}).get("result"),
+        "pages": (rec.get("resume") or {}).get("pages"),
+        "fill": (rec.get("resume") or {}).get("fill"),
+        "letter_wanted": (rec.get("cover_letter") or {}).get("accepted_by_form"),
+        "applied": bool(rec.get("applied_at")), "applied_at": rec.get("applied_at"),
+        "opened_at": rec.get("opened_at"),
+        "emailed": "email" in ((rec.get("outreach") or {}).get("sent_channels") or []),
+        "linkedin": "linkedin" in ((rec.get("outreach") or {}).get("sent_channels") or []),
+        "followed_up": bool(rec.get("followed_up_at")),
+        "contacts": [{
+            "who": p.get("who"), "kind": p.get("kind"), "channel": p.get("channel"),
+            "email": p.get("email"), "url": p.get("url"),
+            "headline": p.get("headline"), "identification": p.get("identification"),
+            "verification": p.get("verification"), "sent_at": p.get("sent_at"),
+            "message": bodies.get((p.get("who") or "").strip()),
+        } for p in people],
+        "chat": {"session_id": chat.get("session_id"),
+                 "turns": chat.get("turns") or []},
+    }
+
+
+# --------------------------------------------------------------------------
+# the per-job assistant, shelled out to the CLI the user already signs in to
+# --------------------------------------------------------------------------
+
+def chat_worker():
+    while True:
+        cid, folder, message = CHAT_WORK.get()
+        try:
+            chat_run(cid, folder, message)
+        except Exception as exc:                      # noqa: BLE001
+            with CHAT_LOCK:
+                CHAT.setdefault(cid, {}).update(
+                    state="failed", error=f"{type(exc).__name__}: {exc}")
+        finally:
+            CHAT_WORK.task_done()
+
+
+def chat_run(cid, folder, message):
+    """One turn, through `claude -p`.
+
+    THE CLI, NOT AN API. It runs as the user, on the login they already have, and
+    it starts in the repo root so CLAUDE.md and the rest of the operating context
+    load exactly as they do in a terminal. There is no key to hold here and no
+    second place for one to leak from.
+
+    THE SESSION ID IS THE THREAD. The first turn returns one in its JSON and it is
+    written to the record; every later turn passes --resume, so a job keeps its own
+    conversation across page reloads and across restarts of this server. Storing it
+    on the record rather than in memory is the whole reason it survives either.
+    """
+    import application
+    job = application.Job(folder)
+    rec = job.read_record()
+    if not rec:
+        raise ValueError(f"no record for {folder!r}")
+    sid = (rec.get("assistant") or {}).get("session_id")
+
+    scope = CHAT_SCOPE.format(folder=folder, company=rec.get("company", ""),
+                              role=rec.get("role", ""), dir=job.rel(job.dir))
+    argv = ["claude", "-p", message, "--output-format", "json",
+            "--permission-mode", "acceptEdits",
+            "--allowedTools", CHAT_TOOLS,
+            "--append-system-prompt", scope]
+    if sid:
+        argv += ["--resume", sid]
+    with CHAT_LOCK:
+        CHAT.setdefault(cid, {}).update(state="running", folder=folder)
+    proc = subprocess.run(argv, capture_output=True, text=True, cwd=ROOT,
+                          timeout=900)
+    blob = (proc.stdout or "").strip()
+    if proc.returncode != 0 and not blob:
+        with CHAT_LOCK:
+            CHAT[cid].update(state="failed",
+                             error=(proc.stderr or "claude exited "
+                                    f"{proc.returncode}").strip()[:600])
+        return
+    try:
+        data = json.loads(blob)
+    except json.JSONDecodeError:
+        with CHAT_LOCK:
+            CHAT[cid].update(state="failed",
+                             error=f"claude did not return JSON: {blob[:400]}")
+        return
+    # `result` is where the CLI puts the text; the rest of the envelope is
+    # accounting. Read defensively: a field that moves should degrade to showing
+    # something rather than to a blank panel.
+    reply = (data.get("result") or data.get("text")
+             or "(no text in the reply)")
+    new_sid = data.get("session_id") or sid
+    if data.get("is_error"):
+        with CHAT_LOCK:
+            CHAT[cid].update(state="failed", error=str(reply)[:600])
+        return
+
+    import datetime
+    stamp = datetime.datetime.now().isoformat(timespec="seconds")
+
+    def mutate(r):
+        a = r.setdefault("assistant", {})
+        a["session_id"] = new_sid
+        a.setdefault("turns", []).append(
+            {"at": stamp, "you": message, "claude": reply})
+        a["cost_usd"] = round(float(a.get("cost_usd") or 0)
+                              + float(data.get("total_cost_usd") or 0), 4)
+
+    job.update_record(mutate)
+    with CHAT_LOCK:
+        CHAT[cid].update(state="done", reply=reply, session_id=new_sid, at=stamp)
+
+
+# --------------------------------------------------------------------------
 # the paste pipeline, run on existing scripts
 # --------------------------------------------------------------------------
 
@@ -630,6 +831,16 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == "/api/tracker":
             import application
             return self._send(200, {"rows": application.tracker_rows()})
+        if parts.path == "/api/focus":
+            folder = urllib.parse.parse_qs(parts.query).get("folder", [""])[0]
+            try:
+                return self._send(200, focus_payload(folder))
+            except ValueError as exc:
+                return self._send(404, {"error": str(exc)})
+        if parts.path.startswith("/api/chat/"):
+            cid = parts.path.rsplit("/", 1)[-1]
+            with CHAT_LOCK:
+                return self._send(200, CHAT.get(cid, {"state": "unknown"}))
         if parts.path.startswith("/api/job/"):
             jid = parts.path.rsplit("/", 1)[-1]
             with JOBS_LOCK:
@@ -675,6 +886,23 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, KeyError) as exc:
                 return self._send(409, {"error": str(exc)})
             return self._send(200, {"ok": True})
+        if parts.path == "/api/chat":
+            folder = (payload.get("folder") or "").strip()
+            message = (payload.get("message") or "").strip()
+            if not folder or not message:
+                return self._send(400, {"error": "folder and message are required"})
+            if folder in RUNNING_FOLDERS:
+                # The same rule a tick follows. A generation rewrites this folder's
+                # files from its own copy, and an edit made underneath it is lost
+                # without either side erroring.
+                return self._send(409, {"error": (
+                    "a generation is running on this folder; ask again when it "
+                    "finishes, or the edit lands under a file being rewritten")})
+            cid = f"c{int(time.time()*1000)}"
+            with CHAT_LOCK:
+                CHAT[cid] = {"state": "queued", "folder": folder}
+            CHAT_WORK.put((cid, folder, message))
+            return self._send(200, {"chat": cid})
         if parts.path == "/api/paste":
             text = payload.get("text") or ""
             if len(text.split()) < 250:
@@ -736,6 +964,35 @@ h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)
 margin:18px 0 6px}
 .day{margin:14px 0 4px;font-weight:600}
 .warn{color:var(--warn)}.bad{color:var(--bad)}
+
+/* focus view: one job, everything about it, no leaving the page */
+.fhead{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;
+  border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:10px;flex-wrap:wrap}
+.frole{font-size:15px;font-weight:600}
+.fnav{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.fnav button{font:inherit;padding:4px 10px;cursor:pointer}
+.ticks{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.ticks label{cursor:pointer}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.pane{border:1px solid var(--line);padding:10px;min-width:0}
+.pane.wide{grid-column:1 / -1}
+.pane h3{font-size:12px;margin:0 0 8px;color:var(--mut);text-transform:uppercase;
+  letter-spacing:.04em;font-weight:600}
+.pane pre{white-space:pre-wrap;word-break:break-word;max-height:340px;overflow:auto;
+  margin:0;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+.pane iframe{width:100%;height:520px;border:1px solid var(--line);background:#fff}
+.contact{border-top:1px solid var(--line);padding:8px 0}
+.contact:first-of-type{border-top:0}
+pre.msg{background:rgba(127,127,127,.08);padding:8px;margin:6px 0 0;max-height:220px}
+#chatlog{max-height:420px;overflow:auto;margin-bottom:8px}
+.turn{border-top:1px solid var(--line);padding:8px 0}
+.turn .you{white-space:pre-wrap;font-weight:600;margin-bottom:6px}
+.turn .claude{white-space:pre-wrap;word-break:break-word}
+#chatbox{width:100%;font:inherit;padding:6px;background:var(--bg);color:var(--fg);
+  border:1px solid var(--line)}
+#chatsend{font:inherit;padding:4px 12px;margin-top:6px;cursor:pointer}
+button.focus{font:inherit;padding:2px 8px;cursor:pointer}
+@media (max-width:900px){.grid{grid-template-columns:1fr}}
 </style></head><body>
 <h1>job queue</h1>
 <p class="sub">Every view over job-content/*/application.json, which stays the only
@@ -745,11 +1002,13 @@ straight to the record. This server generates and stages; it never sends.</p>
   <button data-tab="apps" class="on" onclick="go('apps')">applications</button>
   <button data-tab="send" onclick="go('send')">send queue</button>
   <button data-tab="track" onclick="go('track')">tracker</button>
+  <button data-tab="focus" onclick="go('focus')">focus</button>
 </nav>
 <div id="filters"></div>
 <div id="root">loading</div>
 <script>
 let INIT=false,OUT=true; let DEF={},BRIEFS=[],STATUS_ALL=[],PROGRESS_ALL=[];
+let FILTERED=[], FOCUS=null, FOCUSED=null, CHATTING=false;
 let fStatus=new Set(), fProgress=new Set();
 // Status filters OR together: a row has one status, so asking for two means either.
 // Progress filters AND together, which is what makes "applied but not emailed" a
@@ -782,6 +1041,10 @@ async function load(){
   const count=x=>d.rows.filter(r=>x==='dismissed'?r.dismissed:r.status===x).length;
   const opts=STATUS_ALL.filter(x=>count(x)>0||fStatus.has(x));
   const rs=d.rows.filter(matches);
+  // The filtered order IS the working order. next and previous walk this, so a
+  // filter of "applied but not emailed" becomes a list to work down rather than a
+  // table to keep coming back to.
+  FILTERED=rs.filter(r=>r.kind==='folder').map(r=>r.folder);
   document.getElementById('filters').innerHTML=
     `<div class="grp"><b>view</b><label class="${OUT?'on':''}">
        <input type="checkbox" ${OUT?'checked':''} onchange="OUT=this.checked;load()">
@@ -829,6 +1092,7 @@ async function load(){
       <td>${tick('applied',r.applied)}</td><td>${tick('emailed',r.emailed)}</td>
       <td>${tick('linkedin',r.linkedin)}</td><td>${tick('followed_up',r.followed_up)}</td>
       <td>${r.status==='generated'&&r.url&&!r.applied?`<button class="apply" onclick="openPosting('${esc(r.folder)}','${esc(r.url)}')" title="opens the posting and marks the row opened; it does not tick applied">${r.opened_at?'reopen':'open'}</button> `:''}
+          ${r.kind==='folder'?`<button class="focus" onclick="openFocus('${esc(r.folder)}')" title="work this one end to end">focus</button> `:''}
           ${r.dismissed?'':`<button class="dismiss" onclick="dismiss('${esc(r.folder)}')">dismiss</button>`}</td>
     </tr>`;
   }
@@ -981,7 +1245,122 @@ async function ctick(folder,who,field,value,el){
   loadSend();
 }
 const loadApps=load;
-load=async()=>{if(TAB==='apps')return loadApps();if(TAB==='send')return loadSend();return loadTrack()};
+load=async()=>{if(TAB==='apps')return loadApps();if(TAB==='send')return loadSend();
+  if(TAB==='focus')return loadFocus();return loadTrack()};
+
+// ---------------------------------------------------------------- focus
+async function openFocus(folder){FOCUS=folder;go('focus')}
+function focusStep(d){
+  // next and previous walk the FILTERED list, so fifty folders are worked down in
+  // place. If the current one has dropped out of the filter (it just got ticked
+  // applied, say) the index falls back to the start rather than to nothing.
+  if(!FILTERED.length)return;
+  let i=FILTERED.indexOf(FOCUS); if(i<0)i=0; else i=(i+d+FILTERED.length)%FILTERED.length;
+  FOCUS=FILTERED[i]; loadFocus();
+}
+async function loadFocus(){
+  const root=document.getElementById('root');
+  document.getElementById('filters').innerHTML='';
+  if(!FOCUS){root.innerHTML=`<p class="mut">Pick a row on the applications tab and
+    press <b>focus</b>. This view opens on one job: the posting, the rendered
+    resume and letter, the question sheet, the people and their drafts, the apply
+    link, the status ticks, and a chat scoped to that job.</p>`;return}
+  if(!FILTERED.length){await (await fetch('/api/rows')).json();}
+  let d;
+  try{const res=await fetch('/api/focus?folder='+encodeURIComponent(FOCUS));
+      if(!res.ok){const e=await res.json();root.innerHTML=`<p class="bad">${esc(e.error)}</p>`;return}
+      d=await res.json()}
+  catch(e){root.innerHTML=`<p class="bad">${esc(String(e))}</p>`;return}
+  FOCUSED=d;
+  const i=FILTERED.indexOf(FOCUS);
+  const pos=i<0?'not in the current filter':`${i+1} of ${FILTERED.length} in the current filter`;
+  const f=d.files||{};
+  const frame=(k,label)=>f[k]
+    ?`<div class="pane"><h3>${label} <a href="/file?path=${encodeURIComponent(f[k])}" target="_blank">open</a></h3>
+       <iframe src="/file?path=${encodeURIComponent(f[k])}"></iframe></div>`
+    :`<div class="pane"><h3>${label}</h3><p class="mut">${k==='letter'&&d.letter_wanted===false
+        ?'the form does not take one, so none was scaffolded':'not rendered yet'}</p></div>`;
+  const tick=(fld,on)=>`<label><input type="checkbox" ${on?'checked':''} ${d.running?'disabled':''}
+     onchange="ftick('${esc(d.folder)}','${fld}',this.checked)"> ${fld}</label>`;
+  const fit=d.fit_read;
+  const contacts=(d.contacts||[]).map(c=>`
+    <div class="contact">
+      <div><b>${esc(c.who||'')}</b> <span class="mut">${esc(c.kind||'')} &middot; ${esc(c.channel||'')}</span>
+        ${c.identification==='weak'?'<span class="warn">confirm on the profile before sending</span>':''}</div>
+      <div class="mut">${esc(c.headline||'')}</div>
+      <div class="mut">${c.email?esc(c.email):''}${c.email&&c.verification?' &middot; '+esc(c.verification):''}
+        ${c.url?` <a href="${esc(c.url)}" target="_blank">profile</a>`:''}
+        ${c.sent_at?` &middot; sent ${esc(c.sent_at)}`:' &middot; <span class="warn">not sent</span>'}</div>
+      ${c.message?`<pre class="msg">${esc(c.message)}</pre>`:'<p class="mut">no draft written for this person</p>'}
+    </div>`).join('')||'<p class="mut">nobody assigned yet. Contacts come from contacts.yaml, and a new employer arrives with none.</p>';
+  root.innerHTML=`
+   <div class="fhead">
+     <div>
+       <div class="frole">${esc(d.role)}</div>
+       <div class="mut">${esc(d.company)} &middot; ${pill(d.status)}
+         ${d.gate?` &middot; gate ${esc(d.gate)}`:''}
+         ${d.pages!=null?` &middot; ${d.pages}p / ${d.fill}`:''}</div>
+       ${fit?`<div class="mut">read: <b>${esc(fit.verdict)}</b>, ${esc(fit.reason)}${
+          fit.feed_label?` &middot; the feed called it ${esc(fit.feed_label)}`:''}</div>`:''}
+     </div>
+     <div class="fnav">
+       <button onclick="focusStep(-1)">&larr; previous</button>
+       <button onclick="focusStep(1)">next &rarr;</button>
+       <span class="mut">${esc(pos)}</span>
+       ${d.url?`<button class="apply" onclick="openPosting('${esc(d.folder)}','${esc(d.url)}')">${d.opened_at?'reopen':'open'} the form</button>`:''}
+     </div>
+   </div>
+   <div class="ticks">${tick('applied',d.applied)}${tick('emailed',d.emailed)}
+     ${tick('linkedin',d.linkedin)}${tick('followed_up',d.followed_up)}
+     <span class="mut">ticks write the record. Nothing here sends; you send by hand.</span></div>
+   <div class="grid">
+     ${frame('resume','resume')}
+     ${frame('letter','cover letter')}
+     <div class="pane"><h3>the posting</h3><pre>${esc(d.jd||'no job-description.md in this folder')}</pre></div>
+     <div class="pane"><h3>question sheet</h3><pre>${esc(d.questions||'no question sheet: the board did not expose the form, or it has not been run')}</pre></div>
+     <div class="pane wide"><h3>people, and what is drafted for them</h3>${contacts}</div>
+     <div class="pane wide"><h3>ask about this job</h3>
+       <p class="mut">Its own thread, kept on the record, so it survives a reload.
+         It can read and edit this folder's files. It cannot send.</p>
+       <div id="chatlog">${(d.chat.turns||[]).map(t=>
+          `<div class="turn"><div class="you">${esc(t.you)}</div><div class="claude">${esc(t.claude)}</div></div>`).join('')
+          ||'<p class="mut">nothing asked yet</p>'}</div>
+       <div id="chatpend"></div>
+       <textarea id="chatbox" rows="3" placeholder="what should I put for the question about relocation? rewrite the second bullet to lead with the benchmark. is this actually a fit?"></textarea>
+       <button onclick="sendChat()" id="chatsend">ask</button>
+       <span class="mut" id="chatnote">${d.chat.session_id?'resuming this job\'s thread':'first message starts this job\'s thread'}</span>
+     </div>
+   </div>`;
+}
+async function ftick(folder,field,value){
+  const res=await fetch('/api/tick',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({folder,field,value})});
+  if(!res.ok){const e=await res.json();alert(e.error)}
+  loadFocus();
+}
+async function sendChat(){
+  if(CHATTING)return;
+  const box=document.getElementById('chatbox'); const msg=(box.value||'').trim();
+  if(!msg)return;
+  CHATTING=true; document.getElementById('chatsend').disabled=true;
+  document.getElementById('chatpend').innerHTML=
+    `<div class="turn"><div class="you">${esc(msg)}</div><div class="mut">thinking</div></div>`;
+  const res=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({folder:FOCUS,message:msg})});
+  if(!res.ok){const e=await res.json();
+    document.getElementById('chatpend').innerHTML=`<p class="bad">${esc(e.error)}</p>`;
+    CHATTING=false; document.getElementById('chatsend').disabled=false; return}
+  const {chat}=await res.json(); box.value='';
+  pollChat(chat);
+}
+async function pollChat(cid){
+  const s=await (await fetch('/api/chat/'+cid)).json();
+  if(s.state==='done'){CHATTING=false;document.getElementById('chatsend').disabled=false;
+    document.getElementById('chatpend').innerHTML=''; return loadFocus()}
+  if(s.state==='failed'){CHATTING=false;document.getElementById('chatsend').disabled=false;
+    document.getElementById('chatpend').innerHTML=`<p class="bad">${esc(s.error||'failed')}</p>`;return}
+  setTimeout(()=>pollChat(cid),1200);
+}
 load(); setInterval(()=>load(), 15000);
 </script></body></html>"""
 
@@ -1002,6 +1381,11 @@ def main():
         return 0
 
     threading.Thread(target=worker, daemon=True).start()
+    # Two assistant turns at once, so a question about one job does not block a
+    # question about the next while the user works down the list. Record writes
+    # are serialised by the flock, not by this number.
+    for _ in range(2):
+        threading.Thread(target=chat_worker, daemon=True).start()
     # 127.0.0.1, never 0.0.0.0. Binding the wildcard would put a control surface for
     # the user's applications on every interface of whatever network they are on.
     srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
