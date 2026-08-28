@@ -150,7 +150,13 @@ def main():
                f"pages {after.get('resume', {}).get('pages')}")
 
         # 8. the pre-commit hook, which is shell and is where word splitting bites
-        hook = os.path.join(ROOT, ".git", "hooks", "pre-commit")
+        # The hook moved into a TRACKED hooks/ directory, so a clone gets it.
+        # Looking only in .git/hooks would have found nothing and reported SKIP,
+        # which is a control quietly switching itself off.
+        configured = subprocess.run(["git", "-C", ROOT, "config", "core.hooksPath"],
+                                    capture_output=True, text=True).stdout.strip()
+        hook = os.path.join(ROOT, configured or os.path.join(".git", "hooks"),
+                            "pre-commit")
         if os.path.exists(hook):
             subprocess.run(["git", "-C", ROOT, "add", "--intent-to-add",
                             job.resume_tex], capture_output=True)

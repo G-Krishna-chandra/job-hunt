@@ -35,6 +35,7 @@ Exit codes: 0 all controls passed, 1 a control failed, 2 the runner itself faile
 import os
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -48,6 +49,15 @@ def report(results, label, ok, detail=""):
     print(f"  {label:<46} {'PASS' if ok else 'FAIL'}  {detail}")
     results.append(ok)
     return ok
+
+
+def run_staged(repo, message=None):
+    """The hook's own code path: the staged diff, with the fixture term list."""
+    argv = [PY, CHECK, "--terms", TERMS, "--repo", repo, "--staged"]
+    if message:
+        argv += ["--message", message]
+    proc = subprocess.run(argv, capture_output=True, text=True, cwd=ROOT)
+    return proc.returncode, proc.stdout + proc.stderr
 
 
 def run(*paths, literal_only=False):
@@ -155,6 +165,51 @@ def main():
         report(results, "this repo is clean, wrap-normalised",
                proc.returncode == 0,
                out.strip().splitlines()[-1][:60] if out.strip() else "")
+
+    # ------------------------------------------------------------------
+    # 9. THE HOOK. A public repo cannot be fixed by a later commit, so the
+    #    guard has to refuse the commit. Staged mode is what makes that
+    #    affordable, and it is controlled as the same pair: a diff that
+    #    adds a name refuses, a diff that does not passes.
+    # ------------------------------------------------------------------
+    import shutil as _sh
+    import subprocess as _sp
+    repo = tempfile.mkdtemp(prefix="purge-hook-")
+    try:
+        _sp.run(["git", "init", "-q", repo], check=True)
+        _sp.run(["git", "-C", repo, "config", "user.email", "t@example.invalid"])
+        _sp.run(["git", "-C", repo, "config", "user.name", "T"])
+        clean_f = os.path.join(repo, "a.md")
+        open(clean_f, "w").write("ordinary prose that names nobody\n")
+        _sp.run(["git", "-C", repo, "add", "a.md"], check=True)
+        code, out = run_staged(repo)
+        report(results, "a staged diff naming nobody passes", code == 0,
+               "the hook lets ordinary work through")
+
+        open(os.path.join(repo, "b.md"), "w").write(
+            "a note about Ada Placeholder and her team\n")
+        _sp.run(["git", "-C", repo, "add", "b.md"], check=True)
+        code, out = run_staged(repo)
+        report(results, "a staged diff adding a name is REFUSED", code == 1
+               and "Ada Placeholder" in out, f"exit {code}")
+
+        # A REMOVAL is the fix, not the defect. Scanning it would refuse the
+        # very commit that takes a name out, which would be perverse.
+        _sp.run(["git", "-C", repo, "commit", "-qm", "add"], check=True)
+        open(os.path.join(repo, "b.md"), "w").write("the name is gone now\n")
+        _sp.run(["git", "-C", repo, "add", "b.md"], check=True)
+        code, out = run_staged(repo)
+        report(results, "removing a name is not refused", code == 0,
+               "only added lines can leak")
+
+        msg = os.path.join(repo, "msg.txt")
+        open(msg, "w").write("mentions Ada Placeholder in the message\n")
+        code, out = run_staged(repo, message=msg)
+        report(results, "a message naming somebody is REFUSED", code == 1
+               and "Ada Placeholder" in out,
+               "the message is a surface a diff scan never sees")
+    finally:
+        _sh.rmtree(repo, ignore_errors=True)
 
     print()
     if all(results):

@@ -1,0 +1,29 @@
+#!/bin/sh
+# Thin on purpose: it calls the same checkers as everything else. Two copies drift.
+# Covers TRACKED files only, which is what a pre-commit hook is for. Deliberately
+# gitignored artifacts such as outreach drafts are covered at the generation
+# boundary by scripts/apply_gate.py instead.
+#
+# TRACKED, not just installed. This file used to exist only in .git/hooks, so it
+# protected one clone and nobody else, and a public repo needs the guard to travel
+# with it. Install with:  git config core.hooksPath hooks
+#
+# Paths go through NUL delimited, and no shell variable ever holds a path list. The
+# artifact filenames now contain a space and an apostrophe and the job folders
+# contain commas and parentheses; the previous version expanded $staged unquoted,
+# which split every one of those into fragments. The failure was silent in the worst
+# way: the linter would lint a fragment that happened to exist and report clean.
+# tests/path_control.py runs this hook against a name built to trigger exactly that.
+#
+# --respect-exclusions: a hook is sweep-like, so the negative control corpus under
+# tests/fixtures is covered by tests/negative_control.py, not here.
+git diff --cached -z --name-only --diff-filter=ACM \
+  | .venv/bin/python scripts/lint_writing.py --paths0 --quiet --respect-exclusions || exit 1
+
+# THE REPO IS PUBLIC. A contact's name or a real address pushed cannot be taken
+# back by a later commit, so this refuses the commit rather than catching it
+# afterwards. Only the STAGED DIFF is scanned, and only the lines it adds: the
+# full history sweep reads every blob and is too slow to sit on every commit,
+# and a check too slow to run is a check that does not run. `make purge-check`
+# is the full sweep, for before a push.
+.venv/bin/python scripts/purge_check.py --staged --quiet || exit 1

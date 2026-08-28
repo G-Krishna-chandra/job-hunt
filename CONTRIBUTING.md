@@ -67,6 +67,8 @@ make cap-control         the per-employer application cap
 make outreach-control    one message per person, no placeholders
 make onboard-control     onboarding refuses before it invents, then builds a profile
 make purge-control       a wrapped name is caught where a literal grep misses it
+make install-hooks       refuse any commit that adds a contact name or an address
+make purge-since REV=..  per commit sweep, for everything after a given commit
 make fit-control         an off-target posting is refused before a resume is cut
 make worklist-control    the task chain never shows a blocked task
 make metrics-control     the idle rule counts a 10m gap and excludes a 20m one

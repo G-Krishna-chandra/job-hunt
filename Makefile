@@ -2,7 +2,7 @@
 .PHONY: setup onboard doctor lock-master lint controls paths characterize manifest due queue \
         queue-control cap-control outreach-control onboard-control purge-control \
         purge-check fit-control fit-check worklist worklist-control \
-        metrics metrics-control gate
+        metrics metrics-control purge-since install-hooks gate
 
 PY := .venv/bin/python
 # One path per invocation, quoted here rather than at the call site, because every
@@ -69,6 +69,14 @@ fit-check:            ## read one posting and say whether it is technical work: 
 
 purge-control:        ## prove a wrapped name is caught where a literal grep misses it
 	$(PY) tests/purge_control.py
+
+purge-since:          ## per commit sweep: make purge-since REV=<sha>, default the published tip
+	$(PY) scripts/purge_check.py --since "$(if $(REV),$(REV),origin/main)"
+
+install-hooks:        ## point git at the tracked hooks/ so a commit carrying a name is refused
+	git config core.hooksPath hooks
+	@echo "  core.hooksPath = hooks; pre-commit lints and scans the staged diff,"
+	@echo "  commit-msg scans the message. make purge-check is the full sweep."
 
 purge-check:          ## sweep this repo, or REPO=/path/to/clone, for anyone the profile knows
 	$(PY) scripts/purge_check.py $(if $(REPO),--repo "$(REPO)")

@@ -144,11 +144,29 @@ def assign_contacts(company, entries, people, per_app=3):
     out = {job.name: [] for _row, job in entries}
     spent = set()
 
+    def _free_recruiters():
+        return [i for i, p in enumerate(pool)
+                if i not in spent and p["kind"] != "engineer"]
+
+    def _still_need_recruiter():
+        return [n for n, got in out.items()
+                if not any(p["kind"] != "engineer" for p in got)]
+
     def pick_for(job, want_recruiter, want_channel=None):
         role = job.read_record().get("role", "")
+        # RESERVE THE RECRUITERS. An earlier round does not ask for one, but it
+        # does not refuse one either, and a recruiter's identification is almost
+        # always strong, so the ranking spent them on whichever application drew
+        # first and the last round then had none left. Four recruiters and four
+        # requisitions at one employer still left a requisition with an all
+        # engineer set. While free recruiters are no more than the applications
+        # that still lack one, the earlier rounds take engineers.
+        reserving = (not want_recruiter
+                     and len(_free_recruiters()) <= len(_still_need_recruiter()))
         free = [(i, p) for i, p in enumerate(pool)
                 if i not in spent
                 and not (want_recruiter and p["kind"] == "engineer")
+                and not (reserving and p["kind"] != "engineer")
                 and not (want_channel == "linkedin" and not p.get("url"))]
         if not free:
             free = [(i, p) for i, p in enumerate(pool) if i not in spent]

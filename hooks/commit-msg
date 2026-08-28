@@ -1,0 +1,5 @@
+#!/bin/sh
+# The message is a surface too. The address that reached a published clone was in
+# a comment, but two of the names purged before it were in commit messages, which
+# no diff scan would ever see. $1 is the file git holds the message in.
+.venv/bin/python scripts/purge_check.py --staged --message "$1" --quiet || exit 1

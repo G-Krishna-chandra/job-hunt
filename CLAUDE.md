@@ -378,5 +378,8 @@ be tested without submitting real applications. Do not build it.
 - Before publishing anywhere: make purge-check, and REPO=/path/to/clone against a
   fresh clone of what was actually published. A literal grep is not a purge check;
   a wrapped line hides the term from it and that has already happened once.
+  make purge-since REV=<sha> reports per commit. The repo is PUBLIC, so make
+  install-hooks refuses any commit whose staged diff or message adds a contact
+  name or a real address: a name pushed cannot be taken back by a later commit.
 - Rules: writing-rules.toml (canonical), WRITING-RULES.md (generated, never edit)
 - Outreach patterns: outreach/playbook.md

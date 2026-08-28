@@ -33,7 +33,15 @@ one a human check misses.
     scripts/purge_check.py --repo /tmp/clone    sweep a fresh clone instead
     scripts/purge_check.py --terms f.txt        terms from a file, one per line
     scripts/purge_check.py --paths a.py b.md    sweep those files, not a repo
+    scripts/purge_check.py --since <rev>        per commit, for rev..HEAD
+    scripts/purge_check.py --staged             the staged diff, for the hook
     scripts/purge_check.py --literal-only       the weaker check, for the control
+
+WHY A STAGED MODE EXISTS. The full sweep reads every blob in history and takes
+long enough that nobody would accept it on every commit, and a check that is too
+slow to run is a check that does not run. What a commit can newly leak is what it
+ADDS, so the hook scans the added lines of the staged diff and the message, which
+is small and fast. The history sweep stays as its own target for before a push.
 
 Surfaces swept for a repo: every tracked file, every blob in history, and every
 commit message. History and messages matter more than the tree, because a purge
@@ -203,6 +211,51 @@ def git(repo, *args, binary=False):
     return r.stdout.decode("utf-8", "replace")
 
 
+def added_lines(diff):
+    """The lines a diff INTRODUCES, without the +++ header lines.
+
+    Only additions can leak: a name being deleted is the fix, not the defect, and
+    scanning removals would refuse the very commit that takes a name out.
+    """
+    out = []
+    for line in diff.splitlines():
+        if line.startswith("+") and not line.startswith("+++"):
+            out.append(line[1:])
+    return "\n".join(out)
+
+
+def sweep_commits(repo, terms, since, literal_only=False):
+    """-> [(commit, subject, [(surface, where, term, view)])] for since..HEAD."""
+    rng = f"{since}..HEAD"
+    revs = git(repo, "log", "--format=%H", rng).split()
+    out = []
+    for rev in reversed(revs):
+        subject = git(repo, "log", "-1", "--format=%s", rev).strip()
+        findings = []
+        diff = git(repo, "show", rev, "--format=", "--unified=0")
+        for what, view in find(added_lines(diff), terms, literal_only):
+            findings.append(("added", "the diff", what, view))
+        body = git(repo, "log", "-1", "--format=%B", rev)
+        for what, view in find(body, terms, literal_only):
+            findings.append(("message", rev[:9], what, view))
+        out.append((rev, subject, findings))
+    return out
+
+
+def sweep_staged(repo, terms, message_file=None, literal_only=False):
+    """What THIS commit would add: the staged diff, and the message if given."""
+    findings = []
+    diff = git(repo, "diff", "--cached", "--unified=0")
+    for what, view in find(added_lines(diff), terms, literal_only):
+        findings.append(("staged", "the diff", what, view))
+    if message_file and os.path.exists(message_file):
+        with open(message_file, encoding="utf-8", errors="replace") as f:
+            body = f.read()
+        for what, view in find(body, terms, literal_only):
+            findings.append(("message", os.path.basename(message_file), what, view))
+    return findings
+
+
 def sweep_repo(repo, terms, literal_only=False):
     """-> [(surface, where, what, view)] over tree, history and messages."""
     findings = []
@@ -240,6 +293,10 @@ def main():
     ap.add_argument("--repo", default=ROOT, help="checkout to sweep")
     ap.add_argument("--terms", help="file of terms, one per line, # comments ok")
     ap.add_argument("--paths", nargs="+", help="sweep these files, not a repo")
+    ap.add_argument("--since", help="report per commit for <rev>..HEAD")
+    ap.add_argument("--staged", action="store_true",
+                    help="scan the staged diff, which is what the hook does")
+    ap.add_argument("--message", help="a commit message file to scan too")
     ap.add_argument("--literal-only", action="store_true",
                     help="skip the normalised views, which is the weaker check "
                          "this control exists to rule out")
@@ -259,6 +316,36 @@ def main():
             print("purge-check: no terms to search for. Pass --terms, or fill "
                   "in the profile's contacts.yaml.", file=sys.stderr)
             return 2
+
+    if args.since:
+        rows = sweep_commits(args.repo, terms, args.since, args.literal_only)
+        bad = 0
+        print(f"purge-check: {len(terms)} term(s) plus secret shapes, "
+              f"{len(rows)} commit(s) since {args.since}")
+        for rev, subject, findings in rows:
+            mark = "clean" if not findings else f"{len(findings)} FINDING(S)"
+            print(f"  {rev[:9]}  {mark:<14} {subject[:52]}")
+            for surface, where, what, view in findings:
+                flag = "" if view == "literal" else "  HIDDEN from a literal search"
+                print(f"      {surface} {where}: {what!r} found {view}{flag}")
+                bad += 1
+        print(f"\npurge-check: {bad} finding(s) across {len(rows)} commit(s)")
+        return 1 if bad else 0
+
+    if args.staged:
+        findings = sweep_staged(args.repo, terms, args.message, args.literal_only)
+        if not findings:
+            if not args.quiet:
+                print("purge-check: staged changes carry no contact name and no "
+                      "unexpected address")
+            return 0
+        print("purge-check: REFUSED. The staged commit would add:")
+        for surface, where, what, view in findings:
+            flag = "" if view == "literal" else "   HIDDEN from a literal search"
+            print(f"  {surface} {where}: {what!r} found {view}{flag}")
+        print("\nThis repo is public. A name pushed cannot be taken back by a "
+              "later commit.")
+        return 1
 
     if args.paths:
         findings = []
