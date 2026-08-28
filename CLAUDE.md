@@ -360,6 +360,8 @@ be tested without submitting real applications. Do not build it.
 - Outreach draft: scripts/outreach.py --job "<folder>"
 - Records: job-content/<folder>/application.json, the only store
 - Work queue: make queue        (served on 127.0.0.1 only; ticks write the record)
+- What it has produced and cost: make metrics   (derived from the records; active
+  time is gap based, 15 minute idle rule, and never pauses on page visibility)
 - Still to paste: job-content/_pending.json   (rebuilt by `make queue`)
 - Tracker and send queue: tabs on `make queue`, never files
 - Follow-ups due: make due
@@ -372,7 +374,7 @@ be tested without submitting real applications. Do not build it.
   logged to profile/content/hunter-ledger.json)
 - Suites: make lint, make controls, make paths, make queue-control, make cap-control,
   make outreach-control, make onboard-control, make purge-control, make fit-control,
-  make worklist-control, tests/gate_control.py
+  make worklist-control, make metrics-control, tests/gate_control.py
 - Before publishing anywhere: make purge-check, and REPO=/path/to/clone against a
   fresh clone of what was actually published. A literal grep is not a purge check;
   a wrapped line hides the term from it and that has already happened once.

@@ -69,6 +69,7 @@ make onboard-control     onboarding refuses before it invents, then builds a pro
 make purge-control       a wrapped name is caught where a literal grep misses it
 make fit-control         an off-target posting is refused before a resume is cut
 make worklist-control    the task chain never shows a blocked task
+make metrics-control     the idle rule counts a 10m gap and excludes a 20m one
 .venv/bin/python tests/gate_control.py     every gate refusal fires
 ```
 

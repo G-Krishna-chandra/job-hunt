@@ -464,6 +464,7 @@ def focus_payload(folder):
             "email": p.get("email"), "url": p.get("url"),
             "headline": p.get("headline"), "identification": p.get("identification"),
             "verification": p.get("verification"), "sent_at": p.get("sent_at"),
+            "replied_at": p.get("replied_at"),
             "message": bodies.get((p.get("who") or "").strip()),
         } for p in people],
         "chat": {"session_id": chat.get("session_id"),
@@ -471,6 +472,7 @@ def focus_payload(folder):
         # The verb this job currently owes. The panes open on whatever it is
         # about, so the thing being worked is the thing already on screen.
         "task": _task_for_folder(folder),
+        "outcome": rec.get("outcome") or {},
     }
 
 
@@ -771,6 +773,30 @@ def contact_tick(folder, who, field, value):
     return application.Job(folder).update_record(mutate)
 
 
+def set_outcome(folder, status, at=None):
+    """What became of an application. Effort without this measures typing.
+
+    Ghosted is set by hand and never inferred from silence: a timeout would write
+    an outcome nobody observed, and an application that goes quiet for a month and
+    then schedules a screen is not ghosted, it was slow.
+    """
+    import application
+    import datetime
+    import metrics
+    if status not in metrics.OUTCOMES and status not in (None, ""):
+        raise ValueError(f"unknown outcome {status!r}; "
+                         f"one of {', '.join(metrics.OUTCOMES)}")
+    when = at or datetime.date.today().isoformat()
+
+    def mutate(d):
+        if not status:
+            d.pop("outcome", None)
+        else:
+            d["outcome"] = {"status": status, "at": when}
+
+    return application.Job(folder).update_record(mutate)
+
+
 def tick(folder, field, value):
     """A tick IS the data. applied_at and sent_at come from here and nowhere else,
     and followup-window is enforced against sent_at."""
@@ -848,6 +874,9 @@ class Handler(BaseHTTPRequestHandler):
                                     "status_all": list(ALL_STATUS),
                                     "status_default": list(DEFAULT_STATUS),
                                     "progress_all": list(PROGRESS)})
+        if parts.path == "/api/metrics":
+            import metrics
+            return self._send(200, metrics.collect())
         if parts.path == "/api/queue":
             import send_queue
             return self._send(200, send_queue.batches())
@@ -906,6 +935,20 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 contact_tick(payload["folder"], payload["who"], payload["field"],
                              bool(payload["value"]))
+            except (ValueError, KeyError) as exc:
+                return self._send(409, {"error": str(exc)})
+            return self._send(200, {"ok": True})
+        if parts.path == "/api/beat":
+            # One stamp on a single server side timeline, so two open tabs
+            # extend the same interval instead of each counting the hour.
+            import activity
+            d, extended = activity.beat()
+            return self._send(200, {"ok": True, "extended": extended,
+                                    "seconds": activity.seconds(d)})
+        if parts.path == "/api/outcome":
+            try:
+                set_outcome(payload["folder"], payload.get("status"),
+                            payload.get("at"))
             except (ValueError, KeyError) as exc:
                 return self._send(409, {"error": str(exc)})
             return self._send(200, {"ok": True})
@@ -1038,6 +1081,17 @@ margin:18px 0 6px}
 .turn .you{font-weight:600;margin-bottom:4px;white-space:pre-wrap}
 .turn div:last-child{white-space:pre-wrap;word-break:break-word}
 
+table.m{border-collapse:collapse;width:100%}
+table.m td,table.m th{padding:3px 8px 3px 0;text-align:left;font-weight:400}
+table.m th{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+table.m .num{text-align:right;font-variant-numeric:tabular-nums}
+.ticks2{margin-left:10px}
+label.ct{margin-left:8px;color:var(--mut);font-size:12px;cursor:pointer}
+.outcome{margin-left:auto;color:var(--mut)}
+.outcome select{font:inherit;background:#fff;color:var(--fg);border:1px solid var(--line);
+  padding:2px 4px;margin-left:6px}
+.ticks{flex-wrap:wrap}
+
 /* focus view: one job, everything about it, no leaving the page */
 .fhead{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;
   border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:10px;flex-wrap:wrap}
@@ -1073,6 +1127,7 @@ button.focus{font:inherit;padding:2px 8px;cursor:pointer}
   <button data-tab="send" onclick="go('send')">send queue</button>
   <button data-tab="track" onclick="go('track')">tracker</button>
   <button data-tab="focus" onclick="go('focus')">focus</button>
+  <button data-tab="metrics" onclick="go('metrics')">metrics</button>
 </nav>
 <div id="filters"></div>
 <div id="root">loading</div>
@@ -1086,6 +1141,20 @@ let TABLE=localStorage.getItem('jq.table')==='1';
 // Pane open state, per pane rather than per job: closing the resume once keeps it
 // closed for all forty-three apply cards. An explicit choice outranks the default
 // the task kind would give, which is why the two are stored apart.
+// THE CLOCK. Any interaction stamps it, throttled so a scroll is one beat and
+// not four hundred. Nothing here watches visibility: tabbing to LinkedIn to send
+// the outreach is the work, and pausing for it would discard exactly those
+// minutes. The server holds the timeline and applies the idle rule.
+let LASTBEAT=0;
+function beat(){
+  const now=Date.now();
+  if(now-LASTBEAT<20000)return;          // one stamp per 20s is enough to draw a gap
+  LASTBEAT=now;
+  fetch('/api/beat',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:'{}'}).catch(()=>{});
+}
+for(const ev of ['click','keydown','scroll','mousemove','touchstart'])
+  window.addEventListener(ev,beat,{passive:true});
 let PANES={};
 try{PANES=JSON.parse(localStorage.getItem('jq.panes')||'{}')}catch(e){PANES={}}
 function paneSet(k,open){PANES[k]=open?1:0;
@@ -1373,7 +1442,63 @@ async function ctick(folder,who,field,value,el){
 }
 const loadApps=load;
 load=async()=>{if(TAB==='apps')return loadApps();if(TAB==='send')return loadSend();
-  if(TAB==='focus')return loadFocus();return loadTrack()};
+  if(TAB==='focus')return loadFocus();if(TAB==='metrics')return loadMetrics();
+  return loadTrack()};
+
+function hms(s){s=Math.round(s||0);const h=Math.floor(s/3600),m=Math.round(s%3600/60);
+  return h?`${h}h ${String(m).padStart(2,'0')}m`:`${m}m`}
+async function loadMetrics(){
+  const m=await (await fetch('/api/metrics')).json();
+  document.getElementById('filters').innerHTML='';
+  document.getElementById('title').textContent='metrics';
+  const rowsOf=[['folders gated','gated'],['applied','applied'],
+    ['reached out','reached'],['followed up','followed'],
+    ['contacts staffed','contacts'],['messages sent','messages'],['replies','replies']];
+  const a=m.activity;
+  const fun=m.funnel.map(([stage,n],i)=>{
+    const prev=i?m.funnel[i-1][1]:null;
+    const drop=prev===null?'':`<span class="chip${n<prev?' over':''}">${n-prev}</span>`;
+    return `<tr><td>${esc(stage)}</td><td class="num">${n}</td><td>${drop}</td></tr>`}).join('');
+  const outs=Object.entries(m.outcomes).filter(([,v])=>v)
+    .map(([k,v])=>`<span class="chip">${esc(k)} ${v}</span>`).join(' ');
+  document.getElementById('root').innerHTML=`
+    <div class="grid">
+      <section class="pane"><h3>counts</h3><div class="body">
+        <table class="m"><tr><th></th><th class="num">total</th><th class="num">week</th></tr>
+        ${rowsOf.map(([l,k])=>`<tr><td>${l}</td><td class="num">${m.totals[k]}</td>
+          <td class="num">${m.week[k]}</td></tr>`).join('')}</table>
+        <p class="mut">week from ${esc(m.week_starts)}</p></div></section>
+      <section class="pane"><h3>funnel</h3><div class="body">
+        <table class="m">${fun}</table></div></section>
+      <section class="pane"><h3>outcomes</h3><div class="body">
+        ${outs||'<p class="mut">none recorded</p>'}
+        <p>reply rate ${m.reply_rate==null?'<span class="mut">no messages sent</span>'
+          :`<b>${(m.reply_rate*100).toFixed(1)}%</b> of ${m.totals.messages}`}</p>
+        </div></section>
+      <section class="pane"><h3>active time</h3><div class="body">
+        ${a.started_at?`<table class="m">
+          <tr><td>today</td><td class="num">${hms(a.seconds_today)}</td></tr>
+          <tr><td>this week</td><td class="num">${hms(a.seconds_week)}</td></tr>
+          <tr><td>total</td><td class="num">${hms(a.seconds_total)}</td></tr>
+          <tr><td>per application</td><td class="num">${m.per_application_seconds
+            ?hms(m.per_application_seconds):'&mdash;'}</td></tr>
+          <tr><td>per message</td><td class="num">${m.per_message_seconds
+            ?hms(m.per_message_seconds):'&mdash;'}</td></tr></table>
+          <p class="mut">since ${esc(a.started_at)}, ${a.intervals} interval(s),
+            ${Math.round(a.idle_seconds/60)}m idle rule. Rates divide by the
+            ${m.since_tracking.applied} applied and ${m.since_tracking.messages}
+            sent since then.</p>`
+        :'<p class="mut">starts on the first interaction</p>'}
+      </div></section>
+    </div>`;
+}
+async function setOutcome(folder,status){
+  const res=await fetch('/api/outcome',{method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({folder,status})});
+  if(!res.ok){const e=await res.json();alert(e.error);return}
+  loadFocus();
+}
 
 // ---------------------------------------------------------------- focus
 async function openFocus(folder){FOCUS=folder;go('focus')}
@@ -1420,8 +1545,11 @@ async function loadFocus(){
   const people=(d.contacts||[]).map(c=>{
     const chips=[c.kind,c.channel,c.identification==='weak'?'confirm first':null,
                  c.sent_at?null:'unsent'].filter(Boolean);
+    const ct=(f,on)=>`<label class="ct"><input type="checkbox" ${on?'checked':''}
+      onchange="ctick('${esc(d.folder)}','${esc(c.who)}','${f}',this.checked,this)"> ${f}</label>`;
     return `<div class="person"><div><b>${esc(c.who||'')}</b>`+
       chips.map(x=>`<span class="chip${['unsent','confirm first'].includes(x)?' over':''}">${esc(x)}</span>`).join('')+
+      `<span class="ticks2">${ct('sent',!!c.sent_at)}${ct('replied',!!c.replied_at)}</span>`+
       `</div><div class="mut">${esc(c.headline||'')}</div>`+
       (c.message?`<pre>${esc(c.message)}</pre>`:'<p class="mut">no draft</p>')+`</div>`;
   }).join('');
@@ -1446,7 +1574,13 @@ async function loadFocus(){
      </div>
    </div>
    <div class="ticks">${tick('applied',d.applied)}${tick('emailed',d.emailed)}
-     ${tick('linkedin',d.linkedin)}${tick('followed_up',d.followed_up)}</div>
+     ${tick('linkedin',d.linkedin)}${tick('followed_up',d.followed_up)}
+     <span class="outcome">outcome
+       <select onchange="setOutcome('${esc(d.folder)}',this.value)">
+         ${['','screening','interview','offer','rejected','ghosted'].map(o=>
+           `<option value="${o}" ${(d.outcome.status||'')===o?'selected':''}>${o||'none'}</option>`).join('')}
+       </select>${d.outcome.at?`<span class="chip">${esc(d.outcome.at)}</span>`:''}</span>
+   </div>
    <div class="grid">
      ${pane('resume','resume',frame('resume'),!f.resume)}
      ${pane('letter','cover letter',frame('letter'),!f.letter)}
