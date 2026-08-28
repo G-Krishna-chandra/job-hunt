@@ -1,7 +1,7 @@
 # Hand run entry point. Same checker as the /apply gate and the pre-commit hook.
 .PHONY: setup onboard doctor lock-master lint controls paths characterize manifest due queue \
         queue-control cap-control outreach-control onboard-control purge-control \
-        purge-check fit-control fit-check gate
+        purge-check fit-control fit-check worklist worklist-control gate
 
 PY := .venv/bin/python
 # One path per invocation, quoted here rather than at the call site, because every
@@ -47,6 +47,12 @@ outreach-control:     ## prove one message per folder, no placeholders, recruite
 
 onboard-control:      ## prove make onboard refuses before it invents, then builds a profile
 	$(PY) tests/onboard_control.py
+
+worklist:             ## what is owed today, one task per job, newest first
+	$(PY) scripts/worklist.py $(if $(KIND),--kind "$(KIND)")
+
+worklist-control:     ## prove the task chain never shows a blocked task
+	$(PY) tests/worklist_control.py
 
 fit-control:          ## prove an off-target posting is refused before a resume is cut
 	$(PY) tests/fit_control.py

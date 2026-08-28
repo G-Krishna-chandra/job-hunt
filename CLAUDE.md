@@ -272,7 +272,13 @@ and a paste box, and submitting runs paste_jd, generate and apply_gate as backgr
 steps the row polls. THE SERVER NEVER SENDS: it generates and stages, and the candidate
 sends by hand.
 
-`focus` on a row opens ONE job and everything for it: the posting, the rendered
+The page opens on the WORKLIST: one card per job, naming the verb it owes rather
+than the state it is in, newest posting first. The kinds are a chain and the first
+link that fits wins, so a job that is unapplied and unstaffed owes an application,
+never outreach. `make worklist` prints the same list. The filters and the table are
+one click away, for the question "show me everything" rather than "what next".
+
+`focus` on a card opens ONE job and everything for it: the posting, the rendered
 resume and letter inline, the question sheet, each assigned person with the draft
 written for them, the apply link, and the status ticks. Next and previous walk the
 FILTERED list, so a filter is a worklist rather than a table to keep returning to.
@@ -366,7 +372,7 @@ be tested without submitting real applications. Do not build it.
   logged to profile/content/hunter-ledger.json)
 - Suites: make lint, make controls, make paths, make queue-control, make cap-control,
   make outreach-control, make onboard-control, make purge-control, make fit-control,
-  tests/gate_control.py
+  make worklist-control, tests/gate_control.py
 - Before publishing anywhere: make purge-check, and REPO=/path/to/clone against a
   fresh clone of what was actually published. A literal grep is not a purge check;
   a wrapped line hides the term from it and that has already happened once.

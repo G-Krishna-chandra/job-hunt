@@ -349,6 +349,13 @@ def rows():
             "letter_words": _letter_words(job),
             "letter_paragraphs": _letter_paragraphs(job),
             "letter_wanted": (rec.get("cover_letter") or {}).get("accepted_by_form"),
+            # For ordering the worklist. There is no posted date on a record, so
+            # the posting's age is reconstructed from when it was fetched and how
+            # old the feed said it was then. It is a derivation, not a stamp, and
+            # worklist.py says so where it uses it.
+            "generated_at": rec.get("generated_at"),
+            "age_at_fetch": (rec.get("listing") or {}).get("age_days_at_fetch"),
+            "sent_at": rec.get("sent_at"),
         })
     have = {j.name.lower() for j in application.all_jobs()
             if os.path.exists(j.record)}
@@ -461,7 +468,18 @@ def focus_payload(folder):
         } for p in people],
         "chat": {"session_id": chat.get("session_id"),
                  "turns": chat.get("turns") or []},
+        # The verb this job currently owes. The panes open on whatever it is
+        # about, so the thing being worked is the thing already on screen.
+        "task": _task_for_folder(folder),
     }
+
+
+def _task_for_folder(folder):
+    import worklist
+    for t in worklist.tasks(rows()):
+        if t["folder"] == folder:
+            return {"kind": t["kind"], "verb": t["verb"], "chips": t["chips"]}
+    return None
 
 
 # --------------------------------------------------------------------------
@@ -820,7 +838,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, PAGE, "text/html; charset=utf-8")
         if parts.path == "/api/rows":
             import cover_letter
-            return self._send(200, {"rows": rows(), "defaults": DEFAULTS,
+            import worklist
+            rs = rows()
+            return self._send(200, {"rows": rs, "defaults": DEFAULTS,
+                                    "tasks": worklist.tasks(rs),
+                                    "kinds": list(worklist.KINDS),
+                                    "verbs": worklist.VERB,
                                     "briefs": cover_letter.PARAGRAPH_BRIEFS,
                                     "status_all": list(ALL_STATUS),
                                     "status_default": list(DEFAULT_STATUS),
@@ -919,8 +942,11 @@ class Handler(BaseHTTPRequestHandler):
 
 PAGE = r"""<!doctype html><html><head><meta charset="utf-8">
 <title>job queue</title><style>
-:root{--bg:#fff;--fg:#111;--mut:#666;--line:#e2e2e2;--ok:#0a7f3f;--bad:#b00020;--warn:#a15c00}
-@media (prefers-color-scheme:dark){:root{--bg:#141414;--fg:#eee;--mut:#999;--line:#333}}
+/* Light, and only light. One accent for the verb, one for anything overdue,
+   grey for the rest. The dark theme plus dense orange reason text could not be
+   scanned in daylight, which is what a page worked from every morning has to do. */
+:root{--bg:#fdfdfc;--fg:#1c1c1a;--mut:#71716b;--line:#e4e4df;--accent:#0f52a8;
+  --over:#b4331f;--chipbg:#f1f1ee;--ok:#0f52a8;--bad:#b4331f;--warn:#71716b}
 *{box-sizing:border-box}body{margin:0;padding:18px;background:var(--bg);color:var(--fg);
 font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace}
 h1{font-size:15px;margin:0 0 4px}p.sub{color:var(--mut);margin:0 0 14px}
@@ -965,6 +991,53 @@ margin:18px 0 6px}
 .day{margin:14px 0 4px;font-weight:600}
 .warn{color:var(--warn)}.bad{color:var(--bad)}
 
+/* worklist cards */
+#title{font:600 13px/1.5 ui-monospace,monospace;color:var(--mut);margin:0 0 12px}
+.list{display:flex;flex-direction:column;gap:8px;max-width:960px}
+.card{border:1px solid var(--line);background:#fff;padding:10px 12px;cursor:pointer}
+.card:hover{border-color:var(--accent)}
+.card .top{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.verb{color:var(--accent);font-weight:600}
+.verb.over{color:var(--over)}
+.when{color:var(--mut);font-size:12px}
+.who{margin:3px 0 7px}
+.who .role{color:var(--mut)}
+.foot{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chip{background:var(--chipbg);color:var(--mut);padding:1px 7px;border-radius:2px;
+  font-size:12px}
+.chip.over{color:var(--over)}
+.foot a{color:var(--fg);font-size:12px;margin-left:4px}
+.tabs{display:flex;flex-wrap:wrap;gap:14px;margin:0 0 16px;padding-bottom:10px;
+  border-bottom:1px solid var(--line);color:var(--mut);align-items:center}
+.tabs b{color:var(--fg)}
+.tabs .kind{cursor:pointer}
+.tabs .kind.on{color:var(--accent)}
+.tabs .right{margin-left:auto}
+/* focus panes */
+.pane{border:1px solid var(--line);background:#fff;min-width:0}
+.pane.wide{grid-column:1 / -1}
+.pane>h3{font:600 11px/1.5 ui-monospace,monospace;text-transform:uppercase;
+  letter-spacing:.06em;color:var(--mut);margin:0;padding:8px 12px;cursor:pointer;
+  display:flex;justify-content:space-between;align-items:center;gap:10px;
+  user-select:none}
+.pane>h3:hover{color:var(--fg)}
+.pane>h3 .mark{color:var(--mut);font-weight:400}
+.pane.shut>.body{display:none}
+.pane.empty>h3{cursor:default;opacity:.6}
+.pane>.body{padding:0 12px 12px}
+.pane img,.pane iframe{width:100%;border:1px solid var(--line);display:block;background:#fff}
+.pane iframe{height:520px}
+.pane pre{white-space:pre-wrap;word-break:break-word;margin:0;
+  font:12px/1.5 ui-monospace,monospace;max-height:320px;overflow:auto}
+.person{border-top:1px solid var(--line);padding:8px 0}
+.person:first-of-type{border-top:0}
+.person pre{background:var(--chipbg);padding:8px;margin-top:6px;max-height:180px}
+.person .chip{margin-left:6px}
+.turn{border-top:1px solid var(--line);padding:8px 0}
+.turn:first-child{border-top:0}
+.turn .you{font-weight:600;margin-bottom:4px;white-space:pre-wrap}
+.turn div:last-child{white-space:pre-wrap;word-break:break-word}
+
 /* focus view: one job, everything about it, no leaving the page */
 .fhead{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;
   border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:10px;flex-wrap:wrap}
@@ -994,12 +1067,9 @@ pre.msg{background:rgba(127,127,127,.08);padding:8px;margin:6px 0 0;max-height:2
 button.focus{font:inherit;padding:2px 8px;cursor:pointer}
 @media (max-width:900px){.grid{grid-template-columns:1fr}}
 </style></head><body>
-<h1>job queue</h1>
-<p class="sub">Every view over job-content/*/application.json, which stays the only
-store. Nothing here is written to disk, so nothing here can go stale. Ticks write
-straight to the record. This server generates and stages; it never sends.</p>
+<h1 id="title">job queue</h1>
 <nav id="tabs">
-  <button data-tab="apps" class="on" onclick="go('apps')">applications</button>
+  <button data-tab="apps" class="on" onclick="go('apps')">worklist</button>
   <button data-tab="send" onclick="go('send')">send queue</button>
   <button data-tab="track" onclick="go('track')">tracker</button>
   <button data-tab="focus" onclick="go('focus')">focus</button>
@@ -1009,6 +1079,23 @@ straight to the record. This server generates and stages; it never sends.</p>
 <script>
 let INIT=false,OUT=true; let DEF={},BRIEFS=[],STATUS_ALL=[],PROGRESS_ALL=[];
 let FILTERED=[], FOCUS=null, FOCUSED=null, CHATTING=false;
+let TASKS=[], VERBS={}, KINDS=[], fKind=null;
+// The table is the archive; the worklist is the work. The toggle is remembered so
+// whichever one you work from is the one that comes back.
+let TABLE=localStorage.getItem('jq.table')==='1';
+// Pane open state, per pane rather than per job: closing the resume once keeps it
+// closed for all forty-three apply cards. An explicit choice outranks the default
+// the task kind would give, which is why the two are stored apart.
+let PANES={};
+try{PANES=JSON.parse(localStorage.getItem('jq.panes')||'{}')}catch(e){PANES={}}
+function paneSet(k,open){PANES[k]=open?1:0;
+  try{localStorage.setItem('jq.panes',JSON.stringify(PANES))}catch(e){}}
+// What each verb is about. The pane the task names opens; the rest start shut.
+const PANE_DEFAULT={
+  paste:['posting'], letter:['letter'], decide:['posting','questions'],
+  apply:['posting','questions'], contacts:['people'], reach:['people'],
+  follow:['people','ask'], running:['posting'], none:['posting'],
+};
 let fStatus=new Set(), fProgress=new Set();
 // Status filters OR together: a row has one status, so asking for two means either.
 // Progress filters AND together, which is what makes "applied but not emailed" a
@@ -1034,7 +1121,27 @@ function pill(s){const c={'generated':'generated','no JD':'nojd','refused':'nojd
   return `<span class="pill ${c}" title="${esc(s)}">${esc(short)}</span>`}
 async function load(){
   const d=await (await fetch('/api/rows')).json(); DEF=d.defaults; BRIEFS=d.briefs||[]; STATUS_ALL=d.status_all||[]; PROGRESS_ALL=d.progress_all||[];
+  TASKS=d.tasks||[]; VERBS=d.verbs||{}; KINDS=d.kinds||[];
   if(!INIT){INIT=true}
+  // The worklist is the default view. The filters and the table are one click
+  // away for when the question is "show me everything" rather than "what next".
+  if(!TABLE){
+    FILTERED=TASKS.map(t=>t.folder);
+    const seen={}; for(const t of TASKS) seen[t.kind]=(seen[t.kind]||0)+1;
+    const shown=fKind?TASKS.filter(t=>t.kind===fKind):TASKS;
+    document.getElementById('filters').innerHTML='';
+    document.getElementById('title').textContent=
+      `${shown.length} task${shown.length===1?'':'s'}`;
+    document.getElementById('root').innerHTML=
+      `<div class="tabs">`+KINDS.filter(k=>seen[k]).map(k=>
+        `<span class="kind${fKind===k?' on':''}" onclick="togKind('${k}')">${esc(VERBS[k]||k)}
+          <b>${seen[k]}</b></span>`).join('')+
+       `<span class="right"><a href="#" onclick="setTable(true);return false">table</a></span></div>
+       <div class="list">${shown.map(taskCard).join('')}</div>`+
+      (shown.length?'':'<p class="mut">nothing owed</p>');
+    return;
+  }
+  document.getElementById('title').textContent='job queue';
   // The eight named statuses only. A dismissal reason is free text and belongs in
   // the row, not as a filter chip per phrase; "dismissed" catches all of them
   // through the flag, whatever reason each one carries.
@@ -1059,7 +1166,8 @@ async function load(){
       `<label class="${fProgress.has(x)?'on':''}"><input type="checkbox" ${fProgress.has(x)?'checked':''}
         onchange="tog(fProgress,'${esc(x)}')"> ${esc(x)}</label>`).join('')+
     `<a href="#" onclick="fProgress.clear();load();return false">clear</a>
-     <span id="count">${rs.length} of ${d.rows.length} row(s)</span></div>`;
+     <span id="count">${rs.length} of ${d.rows.length} row(s)</span>
+     <a href="#" onclick="setTable(false);return false">worklist</a></div>`;
   // HEADERS AND CELLS ARE ONE LIST. They were written twice and drifted by two: the
   // row grew a number at the front and an action button at the end, the header row
   // did not, and every label from APPLIED rightwards sat above the wrong column.
@@ -1105,6 +1213,25 @@ async function load(){
     `<p class="bad">column mismatch: ${nh} headers, ${nd} cells per row.</p>`);
 }
 function tog(set,v){set.has(v)?set.delete(v):set.add(v);load()}
+function setTable(on){TABLE=on;localStorage.setItem('jq.table',on?'1':'0');load()}
+function togKind(k){fKind=fKind===k?null:k;load()}
+function taskCard(t){
+  const over=t.kind==='follow'||t.kind==='decide';
+  const chips=(t.chips||[]).map((c,i)=>
+    `<span class="chip${over&&i===0?' over':''}">${esc(c)}</span>`).join('');
+  const f=t.files||{};
+  const links=[];
+  if(t.url)links.push(`<a href="${esc(t.url)}" target="_blank"
+    onclick="event.stopPropagation()">form</a>`);
+  for(const k of ['resume','letter','questions','outreach'])
+    if(f[k])links.push(`<a href="/file?path=${encodeURIComponent(f[k])}" target="_blank"
+      onclick="event.stopPropagation()">${k}</a>`);
+  return `<article class="card" onclick="openFocus('${esc(t.folder)}')">
+    <div class="top"><span class="verb${over?' over':''}">${esc(t.verb)}</span>
+      <span class="when">${esc(t.posted||'')}</span></div>
+    <div class="who"><b>${esc(t.company)}</b> <span class="role">${esc(t.role)}</span></div>
+    <div class="foot">${chips}${links.join('')}</div></article>`;
+}
 async function openPosting(folder,url){
   // Opens the employer's form in a tab and records that it was OPENED, with the
   // moment. It does not tick applied: the posting may be closed, or the form may
@@ -1261,76 +1388,81 @@ function focusStep(d){
 async function loadFocus(){
   const root=document.getElementById('root');
   document.getElementById('filters').innerHTML='';
-  if(!FOCUS){root.innerHTML=`<p class="mut">Pick a row on the applications tab and
-    press <b>focus</b>. This view opens on one job: the posting, the rendered
-    resume and letter, the question sheet, the people and their drafts, the apply
-    link, the status ticks, and a chat scoped to that job.</p>`;return}
-  if(!FILTERED.length){await (await fetch('/api/rows')).json();}
+  if(!FOCUS){document.getElementById('title').textContent='focus';
+    root.innerHTML='<p class="mut">pick a card</p>';return}
+  if(!TASKS.length){const d0=await (await fetch('/api/rows')).json();
+    TASKS=d0.tasks||[];VERBS=d0.verbs||{};KINDS=d0.kinds||[];
+    if(!TABLE)FILTERED=TASKS.map(t=>t.folder);}
   let d;
   try{const res=await fetch('/api/focus?folder='+encodeURIComponent(FOCUS));
       if(!res.ok){const e=await res.json();root.innerHTML=`<p class="bad">${esc(e.error)}</p>`;return}
       d=await res.json()}
   catch(e){root.innerHTML=`<p class="bad">${esc(String(e))}</p>`;return}
   FOCUSED=d;
+  const kind=(d.task&&d.task.kind)||'none';
+  const open=PANE_DEFAULT[kind]||PANE_DEFAULT.none;
   const i=FILTERED.indexOf(FOCUS);
-  const pos=i<0?'not in the current filter':`${i+1} of ${FILTERED.length} in the current filter`;
   const f=d.files||{};
-  const frame=(k,label)=>f[k]
-    ?`<div class="pane"><h3>${label} <a href="/file?path=${encodeURIComponent(f[k])}" target="_blank">open</a></h3>
-       <iframe src="/file?path=${encodeURIComponent(f[k])}"></iframe></div>`
-    :`<div class="pane"><h3>${label}</h3><p class="mut">${k==='letter'&&d.letter_wanted===false
-        ?'the form does not take one, so none was scaffolded':'not rendered yet'}</p></div>`;
+  document.getElementById('title').textContent=d.company+' '+String.fromCharCode(183)+' '+d.role;
+
+  // An empty pane is shut and says so. Showing an empty box for every pane a job
+  // has not reached yet is what made a fresh folder read as broken.
+  function pane(key,label,inner,empty,wide){
+    const shut = empty ? true
+      : (PANES[key]!==undefined ? !PANES[key] : !open.includes(key));
+    return `<section class="pane${wide?' wide':''}${shut?' shut':''}${empty?' empty':''}"
+        id="pane-${key}">
+      <h3 onclick="${empty?'':`togglePane('${key}')`}">${esc(label)}
+        <span class="mark">${empty?'empty':(shut?'+':String.fromCharCode(8722))}</span></h3>
+      <div class="body">${inner}</div></section>`;
+  }
+  const frame=k=>f[k]?`<iframe src="/file?path=${encodeURIComponent(f[k])}"></iframe>`:'';
+  const people=(d.contacts||[]).map(c=>{
+    const chips=[c.kind,c.channel,c.identification==='weak'?'confirm first':null,
+                 c.sent_at?null:'unsent'].filter(Boolean);
+    return `<div class="person"><div><b>${esc(c.who||'')}</b>`+
+      chips.map(x=>`<span class="chip${['unsent','confirm first'].includes(x)?' over':''}">${esc(x)}</span>`).join('')+
+      `</div><div class="mut">${esc(c.headline||'')}</div>`+
+      (c.message?`<pre>${esc(c.message)}</pre>`:'<p class="mut">no draft</p>')+`</div>`;
+  }).join('');
+  const turns=(d.chat.turns||[]).map(t=>
+    `<div class="turn"><div class="you">${esc(t.you)}</div><div>${esc(t.claude)}</div></div>`).join('');
+  const hc=[];
+  if(d.task)hc.push(d.task.verb);
+  if(d.pages!=null)hc.push(d.pages+'p '+d.fill);
+  if(d.fit_read)hc.push(d.fit_read.verdict);
   const tick=(fld,on)=>`<label><input type="checkbox" ${on?'checked':''} ${d.running?'disabled':''}
      onchange="ftick('${esc(d.folder)}','${fld}',this.checked)"> ${fld}</label>`;
-  const fit=d.fit_read;
-  const contacts=(d.contacts||[]).map(c=>`
-    <div class="contact">
-      <div><b>${esc(c.who||'')}</b> <span class="mut">${esc(c.kind||'')} &middot; ${esc(c.channel||'')}</span>
-        ${c.identification==='weak'?'<span class="warn">confirm on the profile before sending</span>':''}</div>
-      <div class="mut">${esc(c.headline||'')}</div>
-      <div class="mut">${c.email?esc(c.email):''}${c.email&&c.verification?' &middot; '+esc(c.verification):''}
-        ${c.url?` <a href="${esc(c.url)}" target="_blank">profile</a>`:''}
-        ${c.sent_at?` &middot; sent ${esc(c.sent_at)}`:' &middot; <span class="warn">not sent</span>'}</div>
-      ${c.message?`<pre class="msg">${esc(c.message)}</pre>`:'<p class="mut">no draft written for this person</p>'}
-    </div>`).join('')||'<p class="mut">nobody assigned yet. Contacts come from contacts.yaml, and a new employer arrives with none.</p>';
   root.innerHTML=`
    <div class="fhead">
-     <div>
-       <div class="frole">${esc(d.role)}</div>
-       <div class="mut">${esc(d.company)} &middot; ${pill(d.status)}
-         ${d.gate?` &middot; gate ${esc(d.gate)}`:''}
-         ${d.pages!=null?` &middot; ${d.pages}p / ${d.fill}`:''}</div>
-       ${fit?`<div class="mut">read: <b>${esc(fit.verdict)}</b>, ${esc(fit.reason)}${
-          fit.feed_label?` &middot; the feed called it ${esc(fit.feed_label)}`:''}</div>`:''}
-     </div>
+     <div><div class="frole">${esc(d.role)}</div>
+       <div class="mut">${esc(d.company)}
+         ${hc.map(c=>`<span class="chip">${esc(c)}</span>`).join('')}</div></div>
      <div class="fnav">
-       <button onclick="focusStep(-1)">&larr; previous</button>
-       <button onclick="focusStep(1)">next &rarr;</button>
-       <span class="mut">${esc(pos)}</span>
-       ${d.url?`<button class="apply" onclick="openPosting('${esc(d.folder)}','${esc(d.url)}')">${d.opened_at?'reopen':'open'} the form</button>`:''}
+       <button onclick="focusStep(-1)">&larr;</button>
+       <button onclick="focusStep(1)">&rarr;</button>
+       <span class="mut">${i<0?'off list':(i+1)+' of '+FILTERED.length}</span>
+       ${d.url?`<button class="apply" onclick="openPosting('${esc(d.folder)}','${esc(d.url)}')">${d.opened_at?'reopen':'open form'}</button>`:''}
      </div>
    </div>
    <div class="ticks">${tick('applied',d.applied)}${tick('emailed',d.emailed)}
-     ${tick('linkedin',d.linkedin)}${tick('followed_up',d.followed_up)}
-     <span class="mut">ticks write the record. Nothing here sends; you send by hand.</span></div>
+     ${tick('linkedin',d.linkedin)}${tick('followed_up',d.followed_up)}</div>
    <div class="grid">
-     ${frame('resume','resume')}
-     ${frame('letter','cover letter')}
-     <div class="pane"><h3>the posting</h3><pre>${esc(d.jd||'no job-description.md in this folder')}</pre></div>
-     <div class="pane"><h3>question sheet</h3><pre>${esc(d.questions||'no question sheet: the board did not expose the form, or it has not been run')}</pre></div>
-     <div class="pane wide"><h3>people, and what is drafted for them</h3>${contacts}</div>
-     <div class="pane wide"><h3>ask about this job</h3>
-       <p class="mut">Its own thread, kept on the record, so it survives a reload.
-         It can read and edit this folder's files. It cannot send.</p>
-       <div id="chatlog">${(d.chat.turns||[]).map(t=>
-          `<div class="turn"><div class="you">${esc(t.you)}</div><div class="claude">${esc(t.claude)}</div></div>`).join('')
-          ||'<p class="mut">nothing asked yet</p>'}</div>
-       <div id="chatpend"></div>
-       <textarea id="chatbox" rows="3" placeholder="what should I put for the question about relocation? rewrite the second bullet to lead with the benchmark. is this actually a fit?"></textarea>
-       <button onclick="sendChat()" id="chatsend">ask</button>
-       <span class="mut" id="chatnote">${d.chat.session_id?'resuming this job\'s thread':'first message starts this job\'s thread'}</span>
-     </div>
+     ${pane('resume','resume',frame('resume'),!f.resume)}
+     ${pane('letter','cover letter',frame('letter'),!f.letter)}
+     ${pane('posting','posting',`<pre>${esc(d.jd||'')}</pre>`,!d.jd)}
+     ${pane('questions','questions',`<pre>${esc(d.questions||'')}</pre>`,!d.questions)}
+     ${pane('people','people',people,!people,true)}
+     ${pane('ask','ask',`<div id="chatlog">${turns}</div><div id="chatpend"></div>
+        <textarea id="chatbox" rows="2"></textarea>
+        <button onclick="sendChat()" id="chatsend">ask</button>`,false,true)}
    </div>`;
+}
+function togglePane(key){
+  const el=document.getElementById('pane-'+key); if(!el)return;
+  const shut=el.classList.toggle('shut');
+  el.querySelector('.mark').textContent=shut?'+':String.fromCharCode(8722);
+  paneSet(key,!shut);
 }
 async function ftick(folder,field,value){
   const res=await fetch('/api/tick',{method:'POST',headers:{'Content-Type':'application/json'},
